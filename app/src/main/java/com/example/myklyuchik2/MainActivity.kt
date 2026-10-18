@@ -1,30 +1,24 @@
 package com.example.myklyuchik2
 
-import androidx.activity.ComponentActivity
+import android.content.Intent
 import android.os.Bundle
-import androidx.activity.enableEdgeToEdge
-import androidx.navigation.compose.rememberNavController
+import android.widget.Toast
+import androidx.activity.OnBackPressedCallback
 import androidx.activity.compose.setContent
-import com.example.myklyuchik2.ui.theme.MyKlyuchikTheme
-import com.example.myklyuchik2.ui.navigation.AppNavHost
-import androidx.fragment.app.FragmentActivity
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Modifier
-import com.example.myklyuchik2.ui.navigation.AppNavHost
-import com.example.myklyuchik2.ui.theme.MyKlyuchikTheme
+import androidx.fragment.app.FragmentActivity
+import androidx.navigation.compose.rememberNavController
+import com.example.myklyuchik2.data.storage.DataState
 import com.example.myklyuchik2.ui.csvexport.CsvPendingExport
 import com.example.myklyuchik2.ui.csvimport.CsvPendingImport
-import com.example.myklyuchik2.utils.Constants
-import java.io.File
-import android.util.Log
+import com.example.myklyuchik2.ui.navigation.AppNavHost
+import com.example.myklyuchik2.ui.theme.MyKlyuchikTheme
 import com.example.myklyuchik2.utils.AppInitializer
-import com.example.myklyuchik2.data.storage.DataState
-import androidx.compose.runtime.LaunchedEffect
-import android.widget.Toast
-import android.content.Intent
-import androidx.activity.OnBackPressedCallback
+import com.example.myklyuchik2.utils.Constants
 
 class MainActivity : FragmentActivity() {
 	private var backPressCount = 0

@@ -155,6 +155,7 @@ class CsvImportHost(private val mainViewModel: MainViewModel) : ViewModel() {
                                         resourceName = resourceName,
                                         login = get(indexOfLogin),
                                         password = get(indexOfPassword),
+                                        changeDate = get(header.indexOf("change_date")),
                                         url = get(header.indexOf("url")),
                                         email = get(header.indexOf("email")),
                                         authCode = get(header.indexOf("auth_code")),

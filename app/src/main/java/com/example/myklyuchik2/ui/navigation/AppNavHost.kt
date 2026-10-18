@@ -1,37 +1,35 @@
 package com.example.myklyuchik2.ui.navigation
 
-import android.net.Uri
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
-import androidx.compose.ui.Modifier
 import android.content.Intent
+import android.net.Uri
 import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContract
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.core.app.ActivityOptionsCompat
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.core.app.ActivityOptionsCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
-import androidx.lifecycle.ViewModel
-import androidx.lifecycle.ViewModelStoreOwner
 import androidx.navigation.NavHostController
-import androidx.navigation.compose.rememberNavController
 import androidx.navigation.compose.NavHost
-import androidx.navigation.navArgument
 import androidx.navigation.compose.composable
-import com.example.myklyuchik2.ui.entry.EntryScreen
-import com.example.myklyuchik2.ui.main.model.EntryMode
-import com.example.myklyuchik2.ui.main.MainScreen
-import com.example.myklyuchik2.ui.splash.SplashScreen
-import com.example.myklyuchik2.ui.settings.SettingsScreen
-import com.example.myklyuchik2.ui.main.MainViewModel
+import androidx.navigation.compose.rememberNavController
+import androidx.navigation.navArgument
 import com.example.myklyuchik2.ui.csvexport.CsvExportHost
 import com.example.myklyuchik2.ui.csvexport.CsvPendingExport
 import com.example.myklyuchik2.ui.csvimport.CsvImportHost
 import com.example.myklyuchik2.ui.csvimport.CsvPendingImport
+import com.example.myklyuchik2.ui.entry.EntryScreen
+import com.example.myklyuchik2.ui.main.MainScreen
+import com.example.myklyuchik2.ui.main.MainViewModel
+import com.example.myklyuchik2.ui.main.model.EntryMode
 import com.example.myklyuchik2.ui.settings.ChangePasswordScreen
-import com.example.myklyuchik2.ui.splash.FirstTimeSetupScreen
-import com.example.myklyuchik2.utils.Constants
+import com.example.myklyuchik2.ui.settings.SettingsScreen
 import com.example.myklyuchik2.ui.splash.ErrorScreen
+import com.example.myklyuchik2.ui.splash.FirstTimeSetupScreen
+import com.example.myklyuchik2.ui.splash.SplashScreen
+import com.example.myklyuchik2.utils.Constants
 
 sealed class Screen(val route: String) {
 	object Splash : Screen("splash")

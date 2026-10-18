@@ -2,19 +2,14 @@ package com.example.myklyuchik2.ui.csvexport
 
 import android.content.Context
 import android.net.Uri
+import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
-import com.example.myklyuchik2.data.model.PasswordEntry
-import com.example.myklyuchik2.utils.DateFormatter
 import com.example.myklyuchik2.ui.main.MainViewModel
-import com.example.myklyuchik2.ui.main.model.UiEvent
 import kotlinx.coroutines.launch
 import java.io.OutputStreamWriter
 import java.nio.charset.Charset
-import java.text.SimpleDateFormat
-import java.util.*
-import android.util.Log
 
 class CsvExportHost(private val mainViewModel: MainViewModel) : ViewModel() {
 

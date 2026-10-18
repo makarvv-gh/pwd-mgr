@@ -1,15 +1,13 @@
 package com.example.myklyuchik2.data.model
 
-import java.util.Date
 import java.util.UUID
-import com.example.myklyuchik2.utils.DateFormatter
 
 data class PasswordEntry(
 	val id: String = UUID.randomUUID().toString(),
 	val resourceName: String,
 	val login: String,
 	val password: String,
-	val changeDate: String = DateFormatter.formatForStorage(java.util.Date()),
+	val changeDate: String = "",
 	val url: String = "",
 	val email: String = "",
 	val authCode: String = "",
