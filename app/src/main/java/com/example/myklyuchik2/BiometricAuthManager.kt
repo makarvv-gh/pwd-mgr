@@ -3,12 +3,8 @@ package com.example.myklyuchik2
 import android.content.Context
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
-import androidx.fragment.app.Fragment
 import androidx.core.content.ContextCompat
-import androidx.core.hardware.fingerprint.FingerprintManagerCompat
-import androidx.core.os.CancellationSignal
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
+import androidx.fragment.app.Fragment
 
 class BiometricAuthManager(private val context: Context) {
 	private val executor = ContextCompat.getMainExecutor(context)

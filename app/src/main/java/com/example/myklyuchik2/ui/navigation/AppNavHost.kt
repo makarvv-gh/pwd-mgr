@@ -28,11 +28,14 @@ import com.example.myklyuchik2.ui.settings.ChangePasswordScreen
 import com.example.myklyuchik2.ui.settings.SettingsScreen
 import com.example.myklyuchik2.ui.splash.ErrorScreen
 import com.example.myklyuchik2.ui.splash.FirstTimeSetupScreen
+import com.example.myklyuchik2.ui.splash.SecureLockRequiredScreen
 import com.example.myklyuchik2.ui.splash.SplashScreen
 import com.example.myklyuchik2.utils.Constants
 
 sealed class Screen(val route: String) {
 	object Splash : Screen("splash")
+	object FirstTimeSetup : Screen("first_time")
+	object SecureLockRequired : Screen("secure_lock_required")
 	object Main : Screen("main")
 	object Settings : Screen("settings")
 	object Entry : Screen("entry/{entryId}?mode={mode}") {
@@ -41,15 +44,25 @@ sealed class Screen(val route: String) {
 	}
 }
 
+/**
+ * Screen the app opens on. Decided once in MainActivity.onCreate() from the data state
+ * plus the device's lock-screen configuration (see SecureLockChecker).
+ */
+enum class LaunchDestination(val route: String) {
+	Splash(Screen.Splash.route),
+	FirstTimeSetup(Screen.FirstTimeSetup.route),
+	SecureLockRequired(Screen.SecureLockRequired.route)
+}
+
 //enum class EntryMode { CREATE, EDIT }
 
 @Composable
 fun AppNavHost(
 	navController: NavHostController = rememberNavController(),
 	modifier: Modifier = Modifier,
-	isFirstUse: Boolean = false
+	launchDestination: LaunchDestination = LaunchDestination.Splash
 ) {
-	val startDestination = if (isFirstUse) "first_time" else "splash"
+	val startDestination = launchDestination.route
 // ✅ Declare it first
 	//val context = LocalContext.current.applicationContext
 	val context = LocalContext.current
@@ -115,12 +128,26 @@ fun AppNavHost(
 			)
 		}
 
-		composable("first_time") {
+		composable(Screen.FirstTimeSetup.route) {
 			FirstTimeSetupScreen { password ->
 				navController.navigate(Screen.Main.route) {
-					popUpTo("first_time") { inclusive = true }
+					popUpTo(Screen.FirstTimeSetup.route) { inclusive = true }
 				}
 			}
+		}
+
+		composable(Screen.SecureLockRequired.route) {
+			SecureLockRequiredScreen(
+				// Terminal state: the only way out is closing the app entirely.
+				onExit = { activity.finishAffinity() },
+				// The user set a lock screen in the system Settings and came back:
+				// continue with the password setup instead of blocking again.
+				onSecureLockEnabled = {
+					navController.navigate(Screen.FirstTimeSetup.route) {
+						popUpTo(Screen.SecureLockRequired.route) { inclusive = true }
+					}
+				}
+			)
 		}
 		composable("error") {
 			ErrorScreen(navController = navController)

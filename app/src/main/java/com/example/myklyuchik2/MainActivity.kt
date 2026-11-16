@@ -8,7 +8,6 @@ import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Modifier
 import androidx.fragment.app.FragmentActivity
 import androidx.navigation.compose.rememberNavController
@@ -16,9 +15,11 @@ import com.example.myklyuchik2.data.storage.DataState
 import com.example.myklyuchik2.ui.csvexport.CsvPendingExport
 import com.example.myklyuchik2.ui.csvimport.CsvPendingImport
 import com.example.myklyuchik2.ui.navigation.AppNavHost
+import com.example.myklyuchik2.ui.navigation.LaunchDestination
 import com.example.myklyuchik2.ui.theme.MyKlyuchikTheme
 import com.example.myklyuchik2.utils.AppInitializer
 import com.example.myklyuchik2.utils.Constants
+import com.example.myklyuchik2.utils.SecureLockChecker
 
 class MainActivity : FragmentActivity() {
 	private var backPressCount = 0
@@ -47,7 +48,7 @@ class MainActivity : FragmentActivity() {
 					backPressCount++
 					Toast.makeText(
 						this@MainActivity,
-						"Повторно нажмите Назад для выхода",
+						R.string.press_back_again_to_exit,
 						Toast.LENGTH_SHORT
 					).show()
 				}
@@ -59,30 +60,21 @@ class MainActivity : FragmentActivity() {
 		// Determine the current data state
 		val dataState = AppInitializer.determineDataState(this)
 
-		var shouldShowFirstTimeSetup = false
-		var shouldShowError = false
+		// First-time setup is gated on an OS-level secure lock screen (PIN, pattern or
+		// password). Without one the master password would be the single barrier
+		// protecting the vault, so the app refuses to configure and stops instead
+		// of trying to guide the user through the system settings.
+		// Both first-time states go through this gate: a fresh install and a wiped /
+		// spurious data file both end up configuring a master password from scratch.
+		val launchDestination = when (dataState) {
+			DataState.SpuriousData, DataState.FirstTimeUse ->
+				if (SecureLockChecker.isSecureLockEnabled(this)) {
+					LaunchDestination.FirstTimeSetup
+				} else {
+					LaunchDestination.SecureLockRequired
+				}
 
-		when (dataState) {
-			DataState.SpuriousData -> {
-				// Spurious data was already deleted, proceed as first time use
-				shouldShowFirstTimeSetup = true
-			}
-
-			DataState.FirstTimeUse -> {
-				shouldShowFirstTimeSetup = true
-			}
-
-			DataState.NormalUse -> {
-				// Normal launch, data is valid
-				shouldShowFirstTimeSetup = false
-			}
-
-			DataState.NoDataYet -> {
-				// Normal launch, but no data's been entered or imported yet:
-				// master password is already set, show the regular splash screen
-				// and an empty list on the Main screen.
-				shouldShowFirstTimeSetup = false
-			}
+			DataState.NormalUse, DataState.NoDataYet -> LaunchDestination.Splash
 		}
 
 		setContent {
@@ -93,16 +85,10 @@ class MainActivity : FragmentActivity() {
 				) {
 					// ✅ Initialize navController here
 					val navController = rememberNavController()
-					if (shouldShowError) {
-						// ✅ Navigate to error screen
-						LaunchedEffect(Unit) {
-							navController.navigate("error")
-						}
-					}
 
 					AppNavHost(
 						navController = navController,
-						isFirstUse = shouldShowFirstTimeSetup
+						launchDestination = launchDestination
 					)
 				}
 			}

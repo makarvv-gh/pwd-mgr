@@ -60,45 +60,44 @@ class SecurePasswordStorage private constructor(context: Context) {
 	//}
 
 	private fun generateKey(context: Context) {
+		// The AES key is NOT bound to authentication (setUserAuthenticationRequired(false)),
+		// so it must be created on every device that got past the secure-lock gate in
+		// MainActivity — including PIN-only devices with no biometrics enrolled. Key creation
+		// used to sit inside the BIOMETRIC_SUCCESS branch, which left such devices with no key
+		// at all: encryptAndStorePassword() then failed silently on the very first launch.
 		val biometricManager = BiometricManager.from(context)
 		when (biometricManager.canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_STRONG or BiometricManager.Authenticators.DEVICE_CREDENTIAL)) {
-			BiometricManager.BIOMETRIC_SUCCESS -> {
-				// Biometric is available and enrolled
-				Log.e("SecurePasswordStorage", "Biometric is available and enrolled")
-				val keyGenSpec = KeyGenParameterSpec.Builder(
-					KEY_ALIAS,
-					KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
-				)
-					.setKeySize(256)
-					.setBlockModes(KeyProperties.BLOCK_MODE_GCM)
-					.setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
-					.setKeyValidityStart(null) // Remove validity start
-					.setKeyValidityEnd(null)   // Remove validity end
-					.setUserAuthenticationRequired(false)
-					.build()
-
-				val keyGenerator = javax.crypto.KeyGenerator.getInstance(
-					KeyProperties.KEY_ALGORITHM_AES,
-					"AndroidKeyStore"
-				)
-
-				keyGenerator.init(keyGenSpec)
-				keyGenerator.generateKey()
-
-				// Log whether the key is in secure hardware
-				val keyInfo = getKeyInfo()
-				Log.d("SecurePasswordStorage", "Key is inside secure hardware: ${keyInfo?.isInsideSecureHardware}")
-			}
-			BiometricManager.BIOMETRIC_ERROR_NONE_ENROLLED -> {
-				// No biometric is enrolled, handle this case (e.g., show a message to the user)
-				Log.e("SecurePasswordStorage", "No biometric enrolled")
-				// Optionally, you can fallback to a less secure method or prompt the user to enroll
-			}
-			else -> {
-				// Biometric is not available or another error occurred
-				Log.e("SecurePasswordStorage", "Biometric not available or smth")
-			}
+			BiometricManager.BIOMETRIC_SUCCESS ->
+				Log.d("SecurePasswordStorage", "Biometric is available and enrolled")
+			BiometricManager.BIOMETRIC_ERROR_NONE_ENROLLED ->
+				Log.d("SecurePasswordStorage", "No biometric enrolled: the key is not bound to them anyway")
+			else ->
+				Log.d("SecurePasswordStorage", "Biometric not available")
 		}
+
+		val keyGenSpec = KeyGenParameterSpec.Builder(
+			KEY_ALIAS,
+			KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
+		)
+			.setKeySize(256)
+			.setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+			.setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+			.setKeyValidityStart(null) // Remove validity start
+			.setKeyValidityEnd(null)   // Remove validity end
+			.setUserAuthenticationRequired(false)
+			.build()
+
+		val keyGenerator = javax.crypto.KeyGenerator.getInstance(
+			KeyProperties.KEY_ALGORITHM_AES,
+			"AndroidKeyStore"
+		)
+
+		keyGenerator.init(keyGenSpec)
+		keyGenerator.generateKey()
+
+		// Log whether the key is in secure hardware
+		val keyInfo = getKeyInfo()
+		Log.d("SecurePasswordStorage", "Key is inside secure hardware: ${keyInfo?.isInsideSecureHardware}")
 	}
 //TODO: REMOVE IN PRODUCTION
 	private fun getKeyInfo(): KeyInfo? {

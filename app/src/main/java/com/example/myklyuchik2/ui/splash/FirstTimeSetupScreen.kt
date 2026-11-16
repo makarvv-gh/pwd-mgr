@@ -7,6 +7,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.tooling.preview.Preview
@@ -38,12 +39,12 @@ fun FirstTimeSetupScreen(
         verticalArrangement = Arrangement.Top
     ) {
         Text(
-            text = "Менеджер паролей",
+            text = stringResource(R.string.first_time_title),
             style = MaterialTheme.typography.titleLarge
         )
         Spacer(modifier = Modifier.height(4.dp))
         Text(
-            text = "Мой Ключик",
+            text = stringResource(R.string.first_time_app_title),
             style = MaterialTheme.typography.titleLarge.copy(fontSize = 24.sp),
             color = MaterialTheme.colorScheme.primary
         )
@@ -51,23 +52,23 @@ fun FirstTimeSetupScreen(
 
         Image(
             painter = painterResource(id = R.drawable.splash200),
-            contentDescription = "App Logo",
+            contentDescription = stringResource(R.string.first_time_logo_description),
             modifier = Modifier.size(200.dp)
         )
         Spacer(modifier = Modifier.height(20.dp))
 
         Text(
-            text = "Файл-хранилище не найден",
+            text = stringResource(R.string.first_time_no_storage),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         Text(
-            text = "Будет создан новый файл",
+            text = stringResource(R.string.first_time_new_file),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         Text(
-            text = "Придумайте мастер-пароль",
+            text = stringResource(R.string.first_time_password_prompt),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -79,7 +80,7 @@ fun FirstTimeSetupScreen(
                 password = it
                 isError = false
             },
-            label = { Text("Введите мастер-пароль") },
+            label = { Text(stringResource(R.string.first_time_password_label)) },
             visualTransformation = PasswordVisualTransformation(),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
             singleLine = true,
@@ -93,12 +94,12 @@ fun FirstTimeSetupScreen(
                 confirmPassword = it
                 isError = false
             },
-            label = { Text("Повторите ввод") },
+            label = { Text(stringResource(R.string.first_time_confirm_label)) },
             visualTransformation = PasswordVisualTransformation(),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
             singleLine = true,
             isError = isError,
-            supportingText = { if (isError) Text("Ошибка. Пароли не совпадают") },
+            supportingText = { if (isError) Text(stringResource(R.string.first_time_password_mismatch)) },
             modifier = Modifier.fillMaxWidth()
         )
         Spacer(modifier = Modifier.height(20.dp))
@@ -123,7 +124,7 @@ fun FirstTimeSetupScreen(
             },
             modifier = Modifier.fillMaxWidth(0.8f)
         ) {
-            Text("Создать")
+            Text(stringResource(R.string.first_time_create))
         }
     }
 }

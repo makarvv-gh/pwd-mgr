@@ -1,3 +1,31 @@
 <resources>
     <string name="app_name">Мой ключик</string>
+
+    <!-- Secure lock blocker (first-time setup).
+         TODO: replace with the final Russian copy, kept in English for now. -->
+    <string name="secure_lock_required_logo_description">Логотип приложения</string>
+    <string name="secure_lock_required_message">For your data security, this app requires your phone to have a secure lock screen (PIN or Pattern). Please set up a secure screen lock method and launch the app again.</string>
+    <string name="secure_lock_required_biometric_hint">While you are at it, you can also set up biometric access if you find entering long master password each time you access the app inconvenient</string>
+    <string name="secure_lock_required_exit">Exit</string>
+
+    <!-- First-time master password setup -->
+    <string name="first_time_logo_description">Логотип приложения</string>
+    <string name="first_time_title">Менеджер паролей</string>
+    <string name="first_time_app_title">Мой Ключик</string>
+    <string name="first_time_no_storage">Файл-хранилище не найден</string>
+    <string name="first_time_new_file">Будет создан новый файл</string>
+    <string name="first_time_password_prompt">Придумайте мастер-пароль</string>
+    <string name="first_time_password_label">Введите мастер-пароль</string>
+    <string name="first_time_confirm_label">Повторите ввод</string>
+    <string name="first_time_password_mismatch">Ошибка. Пароли не совпадают</string>
+    <string name="first_time_create">Создать</string>
+
+    <!-- Fatal data error screen -->
+    <string name="error_title">Error</string>
+    <string name="error_data_missing">Data file is missing or corrupted.\nPlease reinstall the app.</string>
+    <string name="error_exit">Exit</string>
+    <string name="error_exit_toast">Exiting app</string>
+
+    <!-- Main activity -->
+    <string name="press_back_again_to_exit">Повторно нажмите Назад для выхода</string>
 </resources>
