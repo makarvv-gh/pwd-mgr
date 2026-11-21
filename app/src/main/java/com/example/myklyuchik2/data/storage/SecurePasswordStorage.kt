@@ -138,7 +138,6 @@ class SecurePasswordStorage private constructor(context: Context) {
 			Log.d("SecurePasswordStorage", "Generated key class: ${key?.javaClass?.name}")
 			/*val keyBytes = "0123456789abcdef".toByteArray() // 16 bytes = AES-128
 			val key = SecretKeySpec(keyBytes, "AES")*/
-			Log.d("SecurePasswordStorage", "encryptAndStorePassword called with password: $password")
 			if (key == null) {
 				Log.e("SecurePasswordStorage", "Failed to retrieve secret key")
 				return false

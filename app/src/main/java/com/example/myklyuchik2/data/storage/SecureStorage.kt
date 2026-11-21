@@ -96,8 +96,6 @@ object SecureStorage {
 				CryptoService.EncryptedContainer(container.salt, container.encrypted_data),
 				masterPassword
 			)
-			// 🔍 Log the raw decrypted JSON string
-			Log.d("SecureStorage", "Decrypted JSON: $decryptedJson")
 
 			val type = object : TypeToken<List<Map<String, Any>>>() {}.type
 			val entries: List<PasswordEntry> = gson.fromJson(decryptedJson, type)

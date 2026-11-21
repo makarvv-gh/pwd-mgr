@@ -125,7 +125,6 @@ private fun launchAndAuthenticate(
 		// Get the storage instance
 		val storage = SecurePasswordStorage.getInstance(context)
 		val decryptedPassword = storage.decryptPassword()
-		Log.d("SplashScreen", "decryptedPassword returned password: $decryptedPassword")
 
 		// Handle authentication
 		if (password == decryptedPassword) {
