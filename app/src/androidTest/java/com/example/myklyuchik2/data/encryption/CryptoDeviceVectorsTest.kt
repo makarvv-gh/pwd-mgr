@@ -2,9 +2,12 @@ package com.example.myklyuchik2.data.encryption
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import android.util.Base64
 import com.example.myklyuchik2.data.model.PasswordEntry
 import com.example.myklyuchik2.data.storage.SecureStorage
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
@@ -89,5 +92,75 @@ class CryptoDeviceVectorsTest {
 		val container = CryptoService.encryptWithSalt("salt encoding probe", password, goldenSalt)
 
 		assertEquals(goldenSaltB64, container.salt)
+	}
+
+	/**
+	 * Forward-encoding pin for the container boundary.
+	 *
+	 * The golden-decrypt tests only prove that new code reads old bytes. This one proves the
+	 * opposite direction: a container written by the current code must reproduce the golden
+	 * fixture's salt field character for character. Both fields go through the single private
+	 * encoder in [CryptoService], so pinning the salt string pins the token field's encoding
+	 * (`URL_SAFE or NO_WRAP`, no line wrapping) as well.
+	 */
+	@Test
+	fun containerWrittenNowEncodesTheGoldenSaltExactlyLikeTheFixture() {
+		val context = instrumentation.targetContext
+		val vaultJson = instrumentation.context.assets.open("golden_vault.json")
+			.bufferedReader(Charsets.UTF_8).use { it.readText() }
+
+		// The fixture's own salt field is the source of truth, not the hard-coded copy.
+		val fixtureCopy = File(context.cacheDir, "golden_vault_pin.enc")
+		fixtureCopy.writeText(vaultJson)
+		val fixtureSaltField = SecureStorage.readContainer(fixtureCopy.absolutePath).salt
+		val fixtureSaltBytes = Base64.decode(fixtureSaltField, Base64.URL_SAFE or Base64.NO_WRAP)
+
+		assertEquals("fixture salt field drift", goldenSaltB64, fixtureSaltField)
+		assertArrayEquals("fixture salt bytes drift", goldenSalt, fixtureSaltBytes)
+
+		val written = File(context.cacheDir, "pinned_vault.enc")
+		SecureStorage.saveEncryptedWithSalt(
+			listOf(expectedEntry()),
+			password,
+			written.absolutePath,
+			fixtureSaltBytes
+		)
+
+		assertEquals(
+			"a forward write must reproduce the fixture salt field character for character",
+			fixtureSaltField,
+			SecureStorage.readContainer(written.absolutePath).salt
+		)
+
+		val writtenJson = written.readText()
+		assertTrue("container must keep the salt key", writtenJson.contains("\"salt\""))
+		assertTrue(
+			"container must keep the encrypted_data key",
+			writtenJson.contains("\"encrypted_data\"")
+		)
+	}
+
+	/**
+	 * The two entry points added by the seam must be interchangeable: a container written
+	 * through the password path opens through the key path and vice versa, and both encode
+	 * the salt identically. This is what keeps a session-key caller and a password caller
+	 * writing the same bytes on disk.
+	 */
+	@Test
+	fun passwordAndKeyPathsAreInterchangeable() {
+		val key = VaultCrypto.deriveKey(password, goldenSalt)
+		val plaintext = "Klyuchik key-path probe 2026"
+
+		val fromPasswordPath = CryptoService.encryptWithSalt(plaintext, password, goldenSalt)
+		assertEquals(plaintext, CryptoService.decryptFromContainer(fromPasswordPath, key))
+
+		val fromKeyPath = CryptoService.encryptToContainer(plaintext, key, goldenSalt)
+		assertEquals(plaintext, CryptoService.decrypt(fromKeyPath, password))
+
+		assertEquals(
+			"both paths must encode the salt identically",
+			fromPasswordPath.salt,
+			fromKeyPath.salt
+		)
 	}
 }

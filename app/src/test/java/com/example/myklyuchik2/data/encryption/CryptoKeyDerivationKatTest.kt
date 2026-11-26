@@ -2,17 +2,14 @@ package com.example.myklyuchik2.data.encryption
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * Step 2 Phase A: the known-answer test for the key schedule, written against the
- * **current, unmodified** code.
+ * The known-answer test for the frozen key schedule.
  *
- * `deriveKeyBytes` is private, so Phase A observes it through reflection — the only way
- * to read the value out of the unmodified production code without an edit. Phase B
- * deletes these accessors and calls the public `deriveKey` instead; the golden hex in
- * [CryptoTestVectors] must not change when that happens.
+ * The golden hex in [CryptoTestVectors] was captured from the pre-refactor code (Phase A)
+ * and was **not** regenerated when the derivation moved to [VaultCrypto]: only the accessor
+ * changed, from reflection on the private `deriveKeyBytes` to the public [VaultCrypto.deriveKey].
  *
  * 2 x 100_000 PBKDF2 iterations per derivation, so this class is deliberately small.
  */
@@ -20,63 +17,42 @@ class CryptoKeyDerivationKatTest {
 
 	@Test
 	fun `the fixed ASCII password and the fixed salt derive the golden combined key`() {
-		val key = deriveKeyWithCurrentCode(CryptoTestVectors.ASCII_PASSWORD, CryptoTestVectors.SALT_HEX.toBytes())
+		val key = deriveKey(CryptoTestVectors.ASCII_PASSWORD, CryptoTestVectors.SALT_HEX)
 
-		assertEquals(CryptoTestVectors.COMBINED_KEY_HEX, key.toHex())
+		assertEquals(CryptoTestVectors.COMBINED_KEY_HEX, key.toHexString())
 	}
 
 	@Test
 	fun `the combined key is 32 bytes`() {
-		val key = deriveKeyWithCurrentCode(CryptoTestVectors.ASCII_PASSWORD, CryptoTestVectors.SALT_HEX.toBytes())
+		val key = deriveKey(CryptoTestVectors.ASCII_PASSWORD, CryptoTestVectors.SALT_HEX)
 
 		assertEquals(32, key.size)
 	}
 
 	@Test
 	fun `the same password and salt always derive the same key`() {
-		val first = deriveKeyWithCurrentCode(CryptoTestVectors.ASCII_PASSWORD, CryptoTestVectors.SALT_HEX.toBytes())
-		val second = deriveKeyWithCurrentCode(CryptoTestVectors.ASCII_PASSWORD, CryptoTestVectors.SALT_HEX.toBytes())
+		val first = deriveKey(CryptoTestVectors.ASCII_PASSWORD, CryptoTestVectors.SALT_HEX)
+		val second = deriveKey(CryptoTestVectors.ASCII_PASSWORD, CryptoTestVectors.SALT_HEX)
 
-		assertEquals(first.toHex(), second.toHex())
+		assertEquals(first.toHexString(), second.toHexString())
 	}
 
 	@Test
 	fun `a different salt derives a different key`() {
-		val withGoldenSalt = deriveKeyWithCurrentCode(CryptoTestVectors.ASCII_PASSWORD, CryptoTestVectors.SALT_HEX.toBytes())
-		val withOtherSalt = deriveKeyWithCurrentCode(CryptoTestVectors.ASCII_PASSWORD, CryptoTestVectors.OTHER_SALT_HEX.toBytes())
+		val withGoldenSalt = deriveKey(CryptoTestVectors.ASCII_PASSWORD, CryptoTestVectors.SALT_HEX)
+		val withOtherSalt = deriveKey(CryptoTestVectors.ASCII_PASSWORD, CryptoTestVectors.OTHER_SALT_HEX)
 
-		assertNotEquals(withGoldenSalt.toHex(), withOtherSalt.toHex())
+		assertNotEquals(withGoldenSalt.toHexString(), withOtherSalt.toHexString())
 	}
 
 	@Test
 	fun `a different password derives a different key`() {
-		val withGoldenPassword = deriveKeyWithCurrentCode(CryptoTestVectors.ASCII_PASSWORD, CryptoTestVectors.SALT_HEX.toBytes())
-		val withWrongPassword = deriveKeyWithCurrentCode(CryptoTestVectors.WRONG_PASSWORD, CryptoTestVectors.SALT_HEX.toBytes())
+		val withGoldenPassword = deriveKey(CryptoTestVectors.ASCII_PASSWORD, CryptoTestVectors.SALT_HEX)
+		val withWrongPassword = deriveKey(CryptoTestVectors.WRONG_PASSWORD, CryptoTestVectors.SALT_HEX)
 
-		assertNotEquals(withGoldenPassword.toHex(), withWrongPassword.toHex())
+		assertNotEquals(withGoldenPassword.toHexString(), withWrongPassword.toHexString())
 	}
 
-	/**
-	 * Phase A accessor: reaches the private `deriveKeyBytes` of the current object.
-	 * Deleted in Phase B.
-	 */
-	private fun deriveKeyWithCurrentCode(password: String, salt: ByteArray): ByteArray {
-		val candidates = CryptoService::class.java.declaredMethods.filter {
-			it.name.startsWith("deriveKeyBytes") && it.parameterTypes.size == 2
-		}
-		assertEquals("expected exactly one 2-argument deriveKeyBytes method", 1, candidates.size)
-		val method = candidates.single().apply { isAccessible = true }
-		val result = method.invoke(CryptoService, password, salt) as ByteArray
-		assertTrue("derived key must not be empty", result.isNotEmpty())
-		return result
-	}
-
-	private fun ByteArray.toHex(): String = joinToString("") { "%02x".format(it) }
-
-	private fun String.toBytes(): ByteArray {
-		assertEquals("hex fixture must have an even length", 0, length % 2)
-		return ByteArray(length / 2) { index ->
-			substring(index * 2, index * 2 + 2).toInt(16).toByte()
-		}
-	}
+	private fun deriveKey(password: String, saltHex: String): ByteArray =
+		VaultCrypto.deriveKey(password, saltHex.toHexBytes())
 }
