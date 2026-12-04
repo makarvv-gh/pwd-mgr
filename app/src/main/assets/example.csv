@@ -1,0 +1,33 @@
+resource_name,login,password,change_date,url,email,auth_code,notes,tags
+Accetera WordPress,Long-long-long_text_login_test_1,Pwd_tst_1,,https://accetera.ru/wp-admin,long-long-email-string-test@mail.com,,,www
+Accetera Портал,Long-long-long_text_login_test_2,Pwd_tst_2,,,long-long-email-string-test@mail.com,,,www
+Accetera удаленный раб.стол,Long-long-long_text_login_test_3,Pwd_tst_3,,,long-long-email-string-test@mail.com,,,Десктоп
+Benefactory Yandex,Long-long-long_text_login_test_4,Pwd_tst_4,,yandex.ru,long-long-email-string-test@mail.com,,,www
+Bitrix EVG,Long-long-long_text_login_test_5,Pwd_tst_5,,,long-long-email-string-test@mail.com,,,www
+Camunda,Long-long-long_text_login_test_6,Pwd_tst_6,,https://camunda.com/,long-long-email-string-test@mail.com,,через Google аккаунт,www
+DeepSeek,Long-long-long_text_login_test_7,Pwd_tst_7,,deepseek.com,long-long-email-string-test@mail.com,,,www
+Figma,Long-long-long_text_login_test_8,Pwd_tst_8,,https://www.figma.com/,long-long-email-string-test@mail.com,,через Google аккаунт,www
+Gamma.app,Long-long-long_text_login_test_9,Pwd_tst_9,,https://gamma.app/,long-long-email-string-test@mail.com,,,www
+Google,Long-long-long_text_login_test_10,Pwd_tst_10,,,long-long-email-string-test@mail.com,,,www
+Honor ВВМ,Long-long-long_text_login_test_11,Pwd_tst_11,,,long-long-email-string-test@mail.com,,,Моб
+Honor НФМ,Long-long-long_text_login_test_12,Pwd_tst_12,,,long-long-email-string-test@mail.com,618XXX,,Моб
+Joom,Long-long-long_text_login_test_13,Pwd_tst_13,,Joom.ru,long-long-email-string-test@mail.com,,,www
+Kaspersky Total Security,Long-long-long_text_login_test_14,Pwd_tst_14,,,long-long-email-string-test@mail.com,,,Десктоп
+SkillBox,Long-long-long_text_login_test_15,Pwd_tst_15,,https://skillbox.ru/,long-long-email-string-test@mail.com,,,www
+START,Long-long-long_text_login_test_16,Pwd_tst_16,,https://start.ru/,long-long-email-string-test@mail.com,,,www
+VIJU,Long-long-long_text_login_test_17,Pwd_tst_17,,https://viju.ru/,long-long-email-string-test@mail.com,,,www
+VK,Long-long-long_text_login_test_18,Pwd_tst_18,,vk.com,long-long-email-string-test@mail.com,,,www
+Алёнка,Long-long-long_text_login_test_19,Pwd_tst_19,,,long-long-email-string-test@mail.com,,,www
+Дзен Мани ВВМ,Long-long-long_text_login_test_20,Pwd_tst_20,,,long-long-email-string-test@mail.com,1096,,Моб
+Дзен Мани НФМ,Long-long-long_text_login_test_21,Pwd_tst_21,,,long-long-email-string-test@mail.com,,,Моб
+Дом Музыки,Long-long-long_text_login_test_22,Pwd_tst_22,,https://mmdm.ru/,long-long-email-string-test@mail.com,,,www
+Лукойл,Long-long-long_text_login_test_23,Pwd_tst_23,,,long-long-email-string-test@mail.com,,,Моб
+Мосэнергосбыт ЛК,Long-long-long_text_login_test_24,Pwd_tst_24,,https://my.mosenergosbyt.ru/,long-long-email-string-test@mail.com,,,www
+МТС,Long-long-long_text_login_test_25,Pwd_tst_25,,https://login.mts.ru/,long-long-email-string-test@mail.com,,,www
+Неофарм,Long-long-long_text_login_test_26,Pwd_tst_26,,https://neopharm.ru/,long-long-email-string-test@mail.com,,,www
+Озон,Long-long-long_text_login_test_27,Pwd_tst_27,,https://www.ozon.ru/,long-long-email-string-test@mail.com,4584,,www
+Пряники,Long-long-long_text_login_test_28,Pwd_tst_28,,https://hr-kafedra.app.pryaniky.com,long-long-email-string-test@mail.com,,,www
+РЖД Свердловск,Long-long-long_text_login_test_29,Pwd_tst_29,,svrpk.ru,long-long-email-string-test@mail.com,,UN: vvmakar23,www
+Стокман,Long-long-long_text_login_test_30,Pwd_tst_30,,https://stockmann.ru/,long-long-email-string-test@mail.com,,,www
+Филармония,Long-long-long_text_login_test_31,Pwd_tst_31,,https://meloman.ru/,long-long-email-string-test@mail.com,,,www
+Яндекс НФМ,Long-long-long_text_login_test_32,Pwd_tst_32,,,long-long-email-string-test@mail.com,,,www
