@@ -7,8 +7,13 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.myklyuchik2.data.model.PasswordEntry
+import com.example.myklyuchik2.data.storage.LocalVaultReset
 import com.example.myklyuchik2.data.storage.SecurePasswordStorage
 import com.example.myklyuchik2.data.storage.SecureStorage
+import com.example.myklyuchik2.data.storage.VaultBlockReason
+import com.example.myklyuchik2.data.storage.VaultOpenException
+import com.example.myklyuchik2.data.storage.VaultOpenState
+import com.example.myklyuchik2.data.storage.VaultWriteGuard
 import com.example.myklyuchik2.ui.main.model.UiEvent
 import com.example.myklyuchik2.ui.main.model.UiState
 import kotlinx.coroutines.Dispatchers
@@ -76,34 +81,103 @@ class MainViewModel private constructor(
 	fun loadEntries() {
 		viewModelScope.launch {
 			_uiState.update { it.copy(isLoading = true) }
-			try {
-				val dataFile = File(dataPath)
-				if (!dataFile.exists()) {
-					// First-time use (or app reset): nothing to load yet — show
-					// the empty state instead of an infinite spinner.
-					publishEntries(emptyList())
-					return@launch
-				}
-
-				val storage = SecurePasswordStorage.getInstance(context)
-				val decryptedPassword = storage.decryptPassword() ?: run {
-					// Master password not available (not yet verified). Clear the
-					// flag so the UI can render the empty state rather than spin.
-					_uiState.update { it.copy(isLoading = false) }
-					return@launch
-				}
-
-				val entries = SecureStorage.loadEncrypted(dataPath, decryptedPassword)
-				publishEntries(entries)
-			} catch (e: Exception) {
-				_uiState.update { it.copy(isLoading = false, error = e.message) }
-				_events.send(UiEvent.ShowError("Ошибка загрузки: ${e.message}"))
+			val dataFile = File(dataPath)
+			if (!dataFile.exists()) {
+				// No vault file yet (first-time use, or the app was reset): here an empty
+				// list is the legitimate "no data" answer, not a decryption error.
+				_uiState.update { it.copy(vaultOpen = VaultOpenState.NotOpened) }
+				publishEntries(emptyList())
+				return@launch
 			}
+
+			val decryptedPassword = try {
+				SecurePasswordStorage.getInstance(context).decryptPassword()
+			} catch (e: Exception) {
+				null
+			}
+			if (decryptedPassword == null) {
+				// The stored master password cannot be retrieved, so the existing vault
+				// cannot be opened: fail closed instead of showing an empty vault.
+				blockVault(VaultBlockReason.OPEN_FAILED)
+				return@launch
+			}
+
+			try {
+				val entries = SecureStorage.loadEncrypted(dataPath, decryptedPassword)
+				_uiState.update { it.copy(vaultOpen = VaultOpenState.Opened) }
+				publishEntries(entries)
+			} catch (e: VaultOpenException) {
+				blockVault(VaultBlockReason.OPEN_FAILED)
+			} catch (e: Exception) {
+				// Unexpected I/O or crypto failure on an EXISTING vault: still fail closed.
+				blockVault(VaultBlockReason.OPEN_FAILED)
+			}
+		}
+	}
+
+	/**
+	 * Blocks every vault operation after an existing vault could not be opened. No
+	 * exception text, password, key or decrypted data is kept or published.
+	 */
+	private fun blockVault(reason: VaultBlockReason) {
+		_uiState.update {
+			it.copy(
+				isLoading = false,
+				error = null,
+				allEntries = emptyList(),
+				filteredEntries = emptyList(),
+				entryToEdit = null,
+				vaultOpen = VaultOpenState.Blocked(reason)
+			)
+		}
+	}
+
+	/**
+	 * Defensive entry point for the launch-time orphan check (vault file present but
+	 * install marker missing). Nothing is deleted; the recovery screen decides.
+	 */
+	fun markVaultBlocked(reason: VaultBlockReason) {
+		blockVault(reason)
+	}
+
+	/**
+	 * Central write gate for every vault mutation (add/edit/delete/import/rekey).
+	 * True only when no vault file exists yet, or when the existing vault was opened
+	 * successfully in this process.
+	 */
+	fun mayWriteVault(): Boolean =
+		VaultWriteGuard.mayWrite(_uiState.value.vaultOpen, File(dataPath).exists())
+
+	/** Refuses a write and reports it; returns true when the caller must stop. */
+	private fun refusedBecauseVaultNotOpen(): Boolean {
+		if (mayWriteVault()) return false
+		// trySend: while the vault is blocked the recovery screen owns the UI, and no
+		// collector should be able to suspend a coroutine waiting for a snackbar.
+		_events.trySend(UiEvent.ShowError("Хранилище не открыто: изменения заблокированы"))
+		return true
+	}
+
+	/**
+	 * Destructive local reset. Reachable ONLY from the confirmed dialog of the vault
+	 * recovery screen; deletes the vault, the install marker and the stored master
+	 * password (prefs + keystore alias), then clears all in-memory state.
+	 *
+	 * @param onFinished true when the app is in a clean first-time state and the
+	 * caller may leave the app; false when a step failed and the app stays blocked.
+	 */
+	fun confirmVaultReset(onFinished: (Boolean) -> Unit) {
+		viewModelScope.launch {
+			val result = LocalVaultReset.resetAll(context)
+			if (result.success) {
+				_uiState.value = UiState()
+			}
+			onFinished(result.success)
 		}
 	}
 
 	fun addEntry(entry: PasswordEntry) {
 		viewModelScope.launch {
+			if (refusedBecauseVaultNotOpen()) return@launch
 			val current = _uiState.value.allEntries.toMutableList()
 			current.add(0, entry)
 			saveAndPersist(current)
@@ -125,6 +199,7 @@ class MainViewModel private constructor(
 
 	fun deleteEntry(entry: PasswordEntry) {
 		viewModelScope.launch {
+			if (refusedBecauseVaultNotOpen()) return@launch
 			val current = _uiState.value.allEntries.toMutableList()
 			val removed = current.removeIf { it.id == entry.id }
 			if (removed) saveAndPersist(current)
@@ -136,6 +211,9 @@ class MainViewModel private constructor(
 	 * Used by all in-app mutations (add/update/delete).
 	 */
 	private suspend fun saveAndPersist(entries: List<PasswordEntry>) {
+		// Belt and braces: no caller may reach the write primitive while the vault is
+		// not open, so a failed open can never be persisted over the real file.
+		if (!mayWriteVault()) return
 		val storage = SecurePasswordStorage.getInstance(context)
 		val decryptedPassword = storage.decryptPassword() ?: return
 		withContext(Dispatchers.IO) {
@@ -151,6 +229,9 @@ class MainViewModel private constructor(
 	 * different scheme, clobbering the freshly imported data.
 	 */
 	suspend fun saveAndReload(entries: List<PasswordEntry>) {
+		// The callers write the file themselves, so a blocked vault must not reach the
+		// shared state either — otherwise the UI would show entries that never loaded.
+		if (!mayWriteVault()) return
 		publishEntries(entries)
 	}
 
@@ -244,6 +325,11 @@ class MainViewModel private constructor(
 	}
 
 	suspend fun getDecryptedPassword(): Result<String> {
+		// While the vault is blocked no caller may obtain the key material: this is the
+		// single choke point that starves every downstream read/write path.
+		if (_uiState.value.isVaultBlocked) {
+			return Result.failure(VaultOpenException())
+		}
 		val storage = SecurePasswordStorage.getInstance(context)
 		return try {
 			val decryptedPassword = storage.decryptPassword() ?: throw Exception("Password decryption failed")

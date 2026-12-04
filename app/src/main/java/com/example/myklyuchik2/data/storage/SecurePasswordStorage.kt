@@ -25,6 +25,8 @@ private const val SHARED_PREFS_NAME = "secure_password_prefs"
 private const val PASSWORD_KEY = "encrypted_password"
 private const val IV_KEY = "password_iv"
 class SecurePasswordStorage private constructor(context: Context) {
+	// Kept for lazy key (re)creation after an explicit local reset.
+	private val appContext: Context = context.applicationContext
 	private val keyStore: KeyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
 	private val sharedPreferences: SharedPreferences = context.getSharedPreferences(SHARED_PREFS_NAME, Context.MODE_PRIVATE)
 
@@ -129,11 +131,20 @@ class SecurePasswordStorage private constructor(context: Context) {
 		Log.d("SecurePasswordStorage", "Key format: ${key.format}")
 		Log.d("SecurePasswordStorage", "Key encoded length: ${key.encoded.size}")
 	}
+	private fun getOrCreateKey(): SecretKey? {
+		(keyStore.getKey(KEY_ALIAS, null) as? SecretKey)?.let { return it }
+		// Lazy (re)creation: the alias is absent after an explicit local reset or when
+		// the Keystore was cleared. Same alias and same non-auth-bound spec as [init];
+		// no old ciphertext exists at this point, because the reset deleted it first.
+		generateKey(appContext)
+		return keyStore.getKey(KEY_ALIAS, null) as? SecretKey
+	}
+
 	//suspend fun encryptAndStorePassword(password: String): Boolean = withContext(Dispatchers.IO) {
 	fun encryptAndStorePassword(password: String): Boolean {
 		try {
 			val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-			val key = keyStore.getKey(KEY_ALIAS, null) as? SecretKey
+			val key = getOrCreateKey()
 			//logKeyInfo(key)
 			Log.d("SecurePasswordStorage", "Generated key class: ${key?.javaClass?.name}")
 			/*val keyBytes = "0123456789abcdef".toByteArray() // 16 bytes = AES-128
@@ -225,5 +236,30 @@ class SecurePasswordStorage private constructor(context: Context) {
 
 	fun isPasswordSet(): Boolean {
 		return sharedPreferences.contains(PASSWORD_KEY)
+	}
+
+	/**
+	 * Irreversible local reset of the master-password store: clears the stored
+	 * password/IV and deletes the AndroidKeyStore alias.
+	 *
+	 * Only called from [LocalVaultReset] after the user explicitly confirmed the
+	 * destructive recovery action. The key is deliberately NOT recreated here: the
+	 * alias is regenerated lazily by the existing first-time-setup path through
+	 * [getOrCreateKey], with the same alias and the same non-auth-bound spec.
+	 *
+	 * Vault data is not touched by this method.
+	 */
+	fun resetStoredPassword(): Boolean {
+		return try {
+			sharedPreferences.edit { clear() }
+			if (keyStore.containsAlias(KEY_ALIAS)) {
+				keyStore.deleteEntry(KEY_ALIAS)
+			}
+			Log.d("SecurePasswordStorage", "Stored master password and keystore alias deleted")
+			true
+		} catch (e: Exception) {
+			Log.e("SecurePasswordStorage", "Failed to reset the stored master password", e)
+			false
+		}
 	}
 }

@@ -7,6 +7,7 @@ import com.example.myklyuchik2.data.model.PasswordEntry
 import com.example.myklyuchik2.data.storage.SecureStorage
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -62,6 +63,16 @@ class CryptoDeviceVectorsTest {
 		)
 
 		assertEquals(goldenTokenPlaintext, plaintext)
+	}
+
+	@Test
+	fun wrongMasterPasswordFailsTheContainerHmac() {
+		assertThrows(SecurityException::class.java) {
+			CryptoService.decrypt(
+				CryptoService.EncryptedContainer(salt = goldenSaltB64, encryptedData = goldenTokenB64),
+				"wrong master password"
+			)
+		}
 	}
 
 	@Test
@@ -138,6 +149,37 @@ class CryptoDeviceVectorsTest {
 			"container must keep the encrypted_data key",
 			writtenJson.contains("\"encrypted_data\"")
 		)
+	}
+
+	/**
+	 * Container-JSON round trip through the real storage layer: write, read back the same
+	 * entries, then re-save through the legacy `saveEncrypted` path and confirm it reuses
+	 * the container salt instead of rotating it (a rotation would strand the key).
+	 */
+	@Test
+	fun containerJsonRoundTripsThroughSecureStorageAndKeepsItsSalt() {
+		val context = instrumentation.targetContext
+		val vault = File(context.cacheDir, "round_trip_vault.enc")
+		val entries = listOf(expectedEntry())
+
+		SecureStorage.saveEncryptedWithSalt(entries, password, vault.absolutePath, goldenSalt)
+		val firstSaltField = SecureStorage.readContainer(vault.absolutePath).salt
+
+		assertEquals("first write must use the frozen salt encoding", goldenSaltB64, firstSaltField)
+		assertEquals(
+			"the written container must open to the same entries",
+			entries,
+			SecureStorage.loadEncrypted(vault.absolutePath, password)
+		)
+
+		SecureStorage.saveEncrypted(entries, password, vault.absolutePath)
+
+		assertEquals(
+			"legacy re-save must keep the container salt",
+			firstSaltField,
+			SecureStorage.readContainer(vault.absolutePath).salt
+		)
+		assertEquals(entries, SecureStorage.loadEncrypted(vault.absolutePath, password))
 	}
 
 	/**

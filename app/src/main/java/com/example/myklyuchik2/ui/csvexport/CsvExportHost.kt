@@ -6,6 +6,7 @@ import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.example.myklyuchik2.data.storage.VaultOpenState
 import com.example.myklyuchik2.ui.main.MainViewModel
 import kotlinx.coroutines.launch
 import java.io.OutputStreamWriter
@@ -28,6 +29,12 @@ class CsvExportHost(private val mainViewModel: MainViewModel) : ViewModel() {
 
     fun exportCsv(uri: Uri, context: Context) {
         viewModelScope.launch {
+            // Export reads the decrypted entries, so it is only allowed once the existing
+            // vault has actually been opened in this process.
+            if (mainViewModel.uiState.value.vaultOpen !is VaultOpenState.Opened) {
+                notifyError("Хранилище не открыто: экспорт заблокирован")
+                return@launch
+            }
             try {
                 val entries = mainViewModel.uiState.value.filteredEntries
                 if (entries.isEmpty()) {

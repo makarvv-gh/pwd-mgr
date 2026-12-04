@@ -2,6 +2,7 @@ package com.example.myklyuchik2.data.encryption
 
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -115,6 +116,45 @@ class VaultCryptoTokenTest {
 		assertThrows(SecurityException::class.java) {
 			VaultCrypto.decryptWithKey(tampered, key)
 		}
+	}
+
+	@Test
+	fun `a token shorter than one IV and one tag is rejected`() {
+		val tooShort = ByteArray(1 + 8 + VaultCrypto.IV_SIZE_BYTES + VaultCrypto.HMAC_SIZE_BYTES - 1)
+
+		assertThrows(IllegalArgumentException::class.java) {
+			VaultCrypto.decryptWithKey(tooShort, key)
+		}
+	}
+
+	@Test
+	fun `a token with an unknown version byte is rejected`() {
+		val wrongVersion = goldenToken.copyOf()
+		wrongVersion[VERSION_OFFSET] = 0x81.toByte()
+
+		assertThrows(IllegalArgumentException::class.java) {
+			VaultCrypto.decryptWithKey(wrongVersion, key)
+		}
+	}
+
+	@Test
+	fun `verify hmac accepts identical tags and rejects any difference`() {
+		val tag = ByteArray(VaultCrypto.HMAC_SIZE_BYTES) { 0x5A }
+
+		assertTrue(VaultCrypto.verifyHmac(tag, tag.copyOf()))
+
+		val flippedBit = tag.copyOf().also { it[it.lastIndex] = (it.last().toInt() xor 0x01).toByte() }
+		assertFalse(VaultCrypto.verifyHmac(tag, flippedBit))
+	}
+
+	@Test
+	fun `verify hmac rejects a truncated tag`() {
+		assertFalse(
+			VaultCrypto.verifyHmac(
+				ByteArray(VaultCrypto.HMAC_SIZE_BYTES - 1),
+				ByteArray(VaultCrypto.HMAC_SIZE_BYTES)
+			)
+		)
 	}
 
 	private fun timestampOf(token: ByteArray): Long {

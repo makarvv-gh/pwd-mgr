@@ -28,4 +28,19 @@
 
     <!-- Main activity -->
     <string name="press_back_again_to_exit">Повторно нажмите Назад для выхода</string>
+
+    <!-- Vault recovery: an existing vault cannot be opened / was found after a reinstall.
+         Deliberately no "continue with empty vault" and no automatic reset. -->
+    <string name="vault_recovery_icon_description">Хранилище заблокировано</string>
+    <string name="vault_recovery_open_failed_title">Не удалось открыть хранилище</string>
+    <string name="vault_recovery_open_failed_message">Существующий файл-хранилище найден, но открыть его не удалось (неверный мастер-пароль или повреждённый файл). Записи не изменены. Чтобы не перезаписать хранилище пустым списком, приложение заблокировано. Удалите локальное хранилище, чтобы начать с нуля, либо выйдите из приложения. При выходе файл сохраняется, и при следующем запуске появится этот же экран.</string>
+    <string name="vault_recovery_orphan_title">Найдено существующее хранилище</string>
+    <string name="vault_recovery_orphan_message">Найдено хранилище, созданное до переустановки или восстановления. После переустановки приложение начинает работу с нуля. Удалите локальное хранилище, чтобы продолжить, либо выйдите из приложения. При выходе файл сохраняется, и при следующем запуске появится этот же экран.</string>
+    <string name="vault_recovery_exit">Выйти</string>
+    <string name="vault_recovery_delete">Удалить и начать заново</string>
+    <string name="vault_recovery_delete_confirm_title">Удалить хранилище?</string>
+    <string name="vault_recovery_delete_confirm_message">Это безвозвратно удалит локальный зашифрованный файл хранилища, мастер-пароль и ключ шифрования на этом устройстве. Восстановить данные можно только из CSV-файла или резервной копии. Продолжить?</string>
+    <string name="vault_recovery_delete_confirm_action">Удалить и начать заново</string>
+    <string name="vault_recovery_delete_cancel">Отмена</string>
+    <string name="vault_recovery_reset_failed">Не удалось завершить сброс. Данные могли быть удалены не полностью — повторите попытку.</string>
 </resources>

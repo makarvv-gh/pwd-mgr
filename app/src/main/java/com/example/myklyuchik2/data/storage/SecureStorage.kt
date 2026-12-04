@@ -15,8 +15,10 @@ import android.util.Base64
  */
 sealed class DataState {
 	/**
-	 * Indicates that a data file exists but no marker file is present
-	 * This is considered a spurious file that should be deleted
+	 * Indicates that a data file exists but no marker file is present, i.e. a vault was
+	 * found after a reinstall or a restore. Nothing is deleted: the app shows the
+	 * blocking vault-recovery screen and only an explicit, confirmed user action may
+	 * remove the file.
 	 */
 	object SpuriousData : DataState()
 
@@ -79,18 +81,33 @@ object SecureStorage {
 		saveEncryptedWithSalt(entries, masterPassword, outputFile, salt)
 	}
 
+	/**
+	 * Loads the entries of the vault at [inputFile].
+	 *
+	 * Fails closed: a missing file is the legitimate "no data yet" case and yields an
+	 * empty list, but an EXISTING file that cannot be read, parsed or decrypted throws
+	 * [VaultOpenException] instead of pretending the vault is empty. Callers must not
+	 * write anything after such a failure — see [VaultWriteGuard].
+	 */
 	fun loadEncrypted(inputFile: String, masterPassword: String): List<PasswordEntry> {
 		val file = File(inputFile)
+		// Case A: no vault file yet — legitimate "no data" behaviour, not an error.
 		if (!file.exists()) return emptyList()
 
-		try {
+		// Cases B/C: the file exists, so every failure is a vault-open failure.
+		return VaultOpenReader.openExisting {
 			val jsonContent = file.readText()
-			if (jsonContent.trim().isEmpty()) {
-				return emptyList()
-			}
+			// A blank file that exists is a malformed container, not an empty vault.
+			if (jsonContent.trim().isEmpty()) throw VaultOpenException()
 
-			val container: StorageContainer =
+			val container: StorageContainer? =
 				gson.fromJson(jsonContent, StorageContainer::class.java)
+			if (container == null ||
+				container.salt.isBlank() ||
+				container.encrypted_data.isBlank()
+			) {
+				throw VaultOpenException()
+			}
 
 			val decryptedJson = CryptoService.decrypt(
 				CryptoService.EncryptedContainer(container.salt, container.encrypted_data),
@@ -98,14 +115,9 @@ object SecureStorage {
 			)
 
 			val type = object : TypeToken<List<Map<String, Any>>>() {}.type
-			val entries: List<PasswordEntry> = gson.fromJson(decryptedJson, type)
-
-			val listOfMaps: List<Map<String, Any>> = gson.fromJson(decryptedJson, type)
-			return listOfMaps.map { PasswordEntry.fromDict(it) }
-		}catch (e: Exception) {
-			// Log the error and return an empty list
-			Log.e("SecureStorage", "Error loading encrypted data: ${e.message}", e)
-			return emptyList()
+			val listOfMaps: List<Map<String, Any>> =
+				gson.fromJson(decryptedJson, type) ?: throw VaultOpenException()
+			listOfMaps.map { PasswordEntry.fromDict(it) }
 		}
 	}
 
@@ -141,14 +153,17 @@ object SecureStorage {
 		}
 	}
 	/**
-	 * Deletes the data file if it exists
+	 * Deletes the vault file. Reserved for the explicit, user-confirmed local reset
+	 * ([LocalVaultReset]); it must never be called as an implicit "repair" of a file
+	 * that merely failed to open.
+	 *
 	 * @param inputFile Path to the encrypted data file
 	 */
 	fun deleteDataFile(inputFile: String) {
 		val file = File(inputFile)
 		if (file.exists()) {
 			file.delete()
-			Log.d("SecureStorage", "Spurious data file's been silently deleted")
+			Log.d("SecureStorage", "Data file deleted by explicit local reset")
 		}
 	}
 }

@@ -26,6 +26,7 @@ import androidx.compose.material3.SwipeToDismissBoxState
 import androidx.compose.material3.SwipeToDismissBoxValue
 
 import androidx.compose.runtime.*
+import androidx.activity.compose.LocalActivity
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
@@ -40,7 +41,8 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.compose.rememberNavController
 import com.example.myklyuchik2.data.model.PasswordEntry
 import com.example.myklyuchik2.data.storage.JsonStorage
-import com.example.myklyuchik2.data.storage.SecureStorage
+import com.example.myklyuchik2.data.storage.VaultBlockReason
+import com.example.myklyuchik2.ui.vaultrecovery.VaultRecoveryScreen
 import com.example.myklyuchik2.ui.main.model.UiEvent
 import com.example.myklyuchik2.ui.main.model.UiState
 import com.example.myklyuchik2.ui.theme.MyKlyuchikTheme
@@ -117,11 +119,28 @@ fun MainScreen(
 	modifier: Modifier = Modifier
 ) {
 	val state by viewModel.uiState.collectAsStateWithLifecycle()
+	val context = LocalContext.current
+	val activity = LocalActivity.current
+	// Set once the user confirmed the destructive reset: keeps the blocking screen in
+	// place while the activity finishes, so no editable screen can flash up.
+	var exitingAfterReset by remember { mutableStateOf(false) }
+
+	// Short-circuit BEFORE any editable UI or any effect that can write is composed.
+	val blockReason = state.vaultBlockReason
+	if (blockReason != null || exitingAfterReset) {
+		VaultRecoveryScreen(
+			viewModel = viewModel,
+			reason = blockReason ?: VaultBlockReason.OPEN_FAILED,
+			onExit = {
+				exitingAfterReset = true
+				activity?.finishAffinity()
+			}
+		)
+		return
+	}
+
 	val scope = rememberCoroutineScope()
 	val snackbarHostState = remember { SnackbarHostState() }
-	val context = LocalContext.current
-	val filesDir = context.filesDir
-	val dataFile = File(filesDir, "passwords.enc")
 
 	// Check data state when UI starts/reloads. Re-evaluated whenever the
 	// entry list changes (e.g. right after a CSV import returned to this
@@ -133,10 +152,14 @@ fun MainScreen(
 
 	// Handle special cases based on data state. Keyed on the entry count so it
 	// re-runs when returning here after a CSV import or a first-use save.
+	// NOTE: nothing here deletes or rewrites the vault. A file that cannot be opened
+	// produces the blocking recovery screen via viewModel.loadEntries().
 	LaunchedEffect(dataState, state.allEntries.size) {
 		when (dataState) {
 			DataState.SpuriousData -> {
-				// Spurious data was already deleted, nothing to do
+				// Vault file present but the install marker is gone (reinstall/restore):
+				// block instead of discarding a possibly recoverable vault.
+				viewModel.markVaultBlocked(VaultBlockReason.ORPHANED_VAULT)
 			}
 			DataState.FirstTimeUse -> {
 				// First time use, show empty state
@@ -147,15 +170,8 @@ fun MainScreen(
 				viewModel.loadEntries()
 			}
 			DataState.NormalUse -> {
-				// Normal use, validate data file
-				if (!SecureStorage.hasValidData(dataFile.absolutePath)) {
-					// Data file is invalid, reset state
-					AppInitializer.clearInstallMarker(context)
-					SecureStorage.deleteDataFile(dataFile.absolutePath)
-				} else {
-					// Load/refresh entries from disk whenever MainScreen appears.
-					viewModel.loadEntries()
-				}
+				// Load/refresh entries from disk whenever MainScreen appears.
+				viewModel.loadEntries()
 			}
 		}
 	}
@@ -242,8 +258,6 @@ fun MainScreen(
 				}
 			}
 			val context = LocalContext.current
-			val filesDir = context.filesDir
-			val dataFile = File(filesDir, "passwords.enc")
 			// Список записей
 			LazyColumn(
 				contentPadding = PaddingValues(16.dp),

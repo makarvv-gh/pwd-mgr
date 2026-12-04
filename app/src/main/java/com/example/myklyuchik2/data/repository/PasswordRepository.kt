@@ -47,6 +47,13 @@ class PasswordRepository private constructor(
 			return false
 		}
 
+		// Fail closed: a password change rewrites the whole vault, so it is only allowed
+		// while the existing vault is open (never while it is blocked or unopened).
+		if (!mainViewModel.mayWriteVault()) {
+			Log.w("PasswordRepository", "Password change refused: the vault is not open")
+			return false
+		}
+
 		return try {
 			// Get current password from storage
 			val currentPassword = getCurrentPassword() ?: return false
@@ -72,6 +79,12 @@ class PasswordRepository private constructor(
 
 				// Get the container to access the existing salt
 				val container = SecureStorage.readContainer(dataPath)
+				if (container.salt.isNullOrEmpty()) {
+					// Never fall back to a freshly generated salt: that would leave the
+					// existing ciphertext undecryptable.
+					Log.e("PasswordRepository", "Error re-encrypting entries: missing salt")
+					return false
+				}
 				val salt = Base64.decode(container.salt, Base64.URL_SAFE or Base64.NO_WRAP)
 
 				// Re-encrypt with the same salt but new password

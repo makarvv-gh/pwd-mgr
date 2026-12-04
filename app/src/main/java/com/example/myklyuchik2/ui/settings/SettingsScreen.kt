@@ -43,7 +43,8 @@ fun SettingsScreen(
 	csvImportHost: CsvImportHost,
 	csvPickerLauncher: ActivityResultLauncher<Array<String>>,
 	onChangePassword: () -> Unit = { navController.navigate("change-password") },
-	onCloudClick: () -> Unit // пока заглушка
+	onCloudClick: () -> Unit, // пока заглушка
+	vaultBlocked: Boolean = false
 ) {
 	Scaffold(
 		topBar = {
@@ -69,6 +70,7 @@ fun SettingsScreen(
 				SettingsListItem(
 					title = "Импорт из CSV",
 					icon = Icons.Default.Upload,
+					enabled = !vaultBlocked,
 					onClick = {
 						// Open the system document picker directly from this screen;
 						// no intermediate Activity or extra screen is ever drawn.
@@ -82,6 +84,7 @@ fun SettingsScreen(
 				SettingsListItem(
 					title = "Экспорт в CSV",
 					icon = Icons.Default.Download,
+					enabled = !vaultBlocked,
 					onClick = {
 						// Generate filename with current date and time
 						val timestamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.getDefault()).format(Date())
@@ -97,7 +100,7 @@ fun SettingsScreen(
 					title = "Смена мастер-пароля",
 					icon = Icons.Default.Lock,
 					onClick = onChangePassword,
-					enabled = true, // Now enabled
+					enabled = !vaultBlocked,
 					trailing = null
 				)
 			}

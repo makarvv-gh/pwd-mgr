@@ -6,6 +6,7 @@ import androidx.compose.runtime.mutableStateOf
 import android.util.Base64
 import com.example.myklyuchik2.data.model.PasswordEntry
 import com.example.myklyuchik2.data.storage.SecureStorage
+import com.example.myklyuchik2.data.storage.VaultOpenException
 import com.example.myklyuchik2.utils.Constants
 import com.example.myklyuchik2.ui.main.MainViewModel
 import com.example.myklyuchik2.ui.main.model.UiState
@@ -117,7 +118,7 @@ class EntryViewModel(
 				}
 
 				if (passwordResult.isFailure) {
-					_formState.update { it.copy(isLoading = false, error = "Не удалось получить мастер-пароль: ${passwordResult.exceptionOrNull()?.message}") }
+					_formState.update { it.copy(isLoading = false, error = "Не удалось получить мастер-пароль") }
 					return@launch
 				}
 
@@ -134,8 +135,11 @@ class EntryViewModel(
 				} else {
 					_formState.update { it.copy(error = "Запись не найдена") }
 				}
+			} catch (e: VaultOpenException) {
+				// Vault exists but cannot be opened: no detail is shown to the user.
+				_formState.update { it.copy(isLoading = false, error = "Не удалось открыть хранилище") }
 			} catch (e: Exception) {
-				_formState.update { it.copy(error = "Ошибка загрузки: ${e.message}") }
+				_formState.update { it.copy(error = "Ошибка загрузки") }
 			}
 		}
 	}
@@ -250,14 +254,32 @@ class EntryViewModel(
 				}
 				val context = mainViewModel.getContext() // ✅ From MainViewModel
 				val dataFile = File(context.filesDir, "passwords.enc")
+
+				// Central write gate: refuse when an existing vault is not open (blocked, or
+				// present but never opened). A legitimate first entry — no vault file at
+				// all — is still allowed.
+				if (!mainViewModel.mayWriteVault()) {
+					_formState.update {
+						it.copy(
+							isLoading = false,
+							error = "Хранилище не открыто: сохранение заблокировано"
+						)
+					}
+					return@launch
+				}
+
 				val dataState = AppInitializer.determineDataState(context)
 
 				when (dataState) {
 					DataState.SpuriousData -> {
-						// Delete spurious file if it somehow reappeared
-						SecureStorage.deleteDataFile(dataFile.absolutePath)
-						// Proceed with creating new file
-						saveEntryWithNewDataFile(entry, masterPassword)
+						// Vault present without the install marker: only the explicit,
+						// user-confirmed recovery action may remove it. Never delete it here.
+						_formState.update {
+							it.copy(
+								isLoading = false,
+								error = "Найдено существующее хранилище: требуется восстановление"
+							)
+						}
 					}
 					DataState.FirstTimeUse, DataState.NoDataYet -> {
 						// Create new data file (NoDataYet: app was initialized via
@@ -273,7 +295,7 @@ class EntryViewModel(
 				_formState.update {
 					it.copy(
 						isLoading = false,
-						error = "Ошибка сохранения: ${e.message}"
+						error = "Ошибка сохранения"
 					)
 				}
 			}
@@ -323,7 +345,7 @@ class EntryViewModel(
 			_formState.update {
 				it.copy(
 					isLoading = false,
-					error = "Ошибка обновления данных: ${e.message}"
+					error = "Ошибка обновления данных"
 				)
 			}
 		}
@@ -359,7 +381,7 @@ class EntryViewModel(
 			_formState.update {
 				it.copy(
 					isLoading = false,
-					error = "Ошибка создания файла: ${e.message}"
+					error = "Ошибка создания файла"
 				)
 			}
 		}

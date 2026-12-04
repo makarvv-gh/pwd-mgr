@@ -66,13 +66,18 @@ class MainActivity : FragmentActivity() {
 		// of trying to guide the user through the system settings.
 		// Both first-time states go through this gate: a fresh install and a wiped /
 		// spurious data file both end up configuring a master password from scratch.
+		// A vault file WITHOUT the install marker (reinstall / restore) is NOT treated as
+		// first-time use any more: nothing is deleted, the blocking recovery screen is
+		// shown and only an explicit, confirmed user action may remove the file.
 		val launchDestination = when (dataState) {
-			DataState.SpuriousData, DataState.FirstTimeUse ->
+			DataState.FirstTimeUse ->
 				if (SecureLockChecker.isSecureLockEnabled(this)) {
 					LaunchDestination.FirstTimeSetup
 				} else {
 					LaunchDestination.SecureLockRequired
 				}
+
+			DataState.SpuriousData -> LaunchDestination.VaultRecovery
 
 			DataState.NormalUse, DataState.NoDataYet -> LaunchDestination.Splash
 		}

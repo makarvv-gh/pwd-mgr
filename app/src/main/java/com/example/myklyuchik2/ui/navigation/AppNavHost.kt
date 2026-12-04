@@ -6,10 +6,12 @@ import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContract
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.app.ActivityOptionsCompat
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
@@ -24,7 +26,9 @@ import com.example.myklyuchik2.ui.entry.EntryScreen
 import com.example.myklyuchik2.ui.main.MainScreen
 import com.example.myklyuchik2.ui.main.MainViewModel
 import com.example.myklyuchik2.ui.main.model.EntryMode
+import com.example.myklyuchik2.data.storage.VaultBlockReason
 import com.example.myklyuchik2.ui.settings.ChangePasswordScreen
+import com.example.myklyuchik2.ui.vaultrecovery.VaultRecoveryScreen
 import com.example.myklyuchik2.ui.settings.SettingsScreen
 import com.example.myklyuchik2.ui.splash.ErrorScreen
 import com.example.myklyuchik2.ui.splash.FirstTimeSetupScreen
@@ -38,6 +42,8 @@ sealed class Screen(val route: String) {
 	object SecureLockRequired : Screen("secure_lock_required")
 	object Main : Screen("main")
 	object Settings : Screen("settings")
+	/** Blocking recovery for an existing vault that must not be opened or deleted. */
+	object VaultRecovery : Screen("vault_recovery")
 	object Entry : Screen("entry/{entryId}?mode={mode}") {
 		fun createRoute(entryId: String? = null, mode: EntryMode = EntryMode.CREATE) =
 			"entry/${entryId ?: "new"}?mode=${mode.name}"
@@ -51,7 +57,13 @@ sealed class Screen(val route: String) {
 enum class LaunchDestination(val route: String) {
 	Splash(Screen.Splash.route),
 	FirstTimeSetup(Screen.FirstTimeSetup.route),
-	SecureLockRequired(Screen.SecureLockRequired.route)
+	SecureLockRequired(Screen.SecureLockRequired.route),
+
+	/**
+	 * Vault file present but the install marker is missing (reinstall/restore).
+	 * Nothing is deleted; the user decides between leaving and an explicit reset.
+	 */
+	VaultRecovery(Screen.VaultRecovery.route)
 }
 
 //enum class EntryMode { CREATE, EDIT }
@@ -153,6 +165,15 @@ fun AppNavHost(
 			ErrorScreen(navController = navController)
 		}
 
+		composable(Screen.VaultRecovery.route) {
+			// Same shared screen as the in-place host in MainScreen; only the reason differs.
+			VaultRecoveryScreen(
+				viewModel = mainViewModel,
+				reason = VaultBlockReason.ORPHANED_VAULT,
+				onExit = { activity.finishAffinity() }
+			)
+		}
+
 		composable(Screen.Main.route) {
 			MainScreen(
 				navController = navController,
@@ -171,6 +192,8 @@ fun AppNavHost(
 			)
 		}
 		composable(Screen.Settings.route) {
+			// Observed here so only this destination recomposes when the vault is blocked.
+			val uiState by mainViewModel.uiState.collectAsStateWithLifecycle()
 			SettingsScreen(
 				navController = navController,
 				onNavigateBack = { navController.popBackStack() },
@@ -178,6 +201,7 @@ fun AppNavHost(
 				csvExportLauncher = csvExportLauncher,
 				csvImportHost = csvImportHost,
 				csvPickerLauncher = csvPickerLauncher,
+				vaultBlocked = uiState.isVaultBlocked,
 				onChangePassword = { navController.navigate("change-password") },
 				onCloudClick = { /* Handle cloud sync action */ }
 			)

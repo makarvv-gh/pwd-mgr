@@ -11,6 +11,7 @@ import com.example.myklyuchik2.data.encryption.CryptoService
 import com.example.myklyuchik2.data.model.PasswordEntry
 import com.example.myklyuchik2.data.storage.DataState
 import com.example.myklyuchik2.data.storage.SecureStorage
+import com.example.myklyuchik2.data.storage.VaultBlockReason
 import com.example.myklyuchik2.ui.main.MainViewModel
 import com.example.myklyuchik2.utils.AppInitializer
 import java.io.File
@@ -74,6 +75,12 @@ class CsvImportHost(private val mainViewModel: MainViewModel) : ViewModel() {
          */
         fun importCsv(uri: Uri, context: Context) {
                 viewModelScope.launch {
+                        // Central write gate: an unopened or blocked vault must never be
+                        // overwritten by an import, not even before the file is parsed.
+                        if (!mainViewModel.mayWriteVault()) {
+                                notifyError("Хранилище не открыто: импорт заблокирован")
+                                return@launch
+                        }
                         try {
                                 val entries = parseCsv(uri, context)
 
@@ -172,21 +179,34 @@ class CsvImportHost(private val mainViewModel: MainViewModel) : ViewModel() {
         }
 
         /**
-         * State-aware persistence, mirroring what happens when a single entry is saved:
-         * before writing the data file we check the app's [DataState]. If the app has never
-         * been initialized (FirstTimeUse - no marker file), a freshly written data file would
-         * be treated as 'spurious' by AppInitializer.determineDataState() on the next launch
-         * and silently deleted, so in that case we create the data file AND the marker file.
+         * State-aware persistence, mirroring what happens when a single entry is saved.
+         *
+         * Fail-closed rules:
+         * - the central [MainViewModel.mayWriteVault] gate refuses every write while the vault
+         *   is blocked or while an existing vault file has not been opened;
+         * - an existing but unreadable data file is never deleted or "repaired" here: the vault
+         *   is marked blocked and the user has to recover it explicitly;
+         * - a blank salt is never replaced by a freshly generated one, because that would make
+         *   the existing ciphertext undecryptable;
+         * - a spurious vault (data file without the install marker) is never overwritten.
          */
         private suspend fun persistEntries(entries: List<PasswordEntry>) {
                 val appContext = mainViewModel.getContext()
                 val dataPath = File(appContext.filesDir, "passwords.enc").absolutePath
-                val decryptedPassword = mainViewModel.getDecryptedPassword().getOrThrow()
+
+                if (!mainViewModel.mayWriteVault()) {
+                        notifyError("Хранилище не открыто: импорт заблокирован")
+                        return
+                }
+
+                val decryptedPassword = mainViewModel.getDecryptedPassword().getOrElse {
+                        notifyError("Хранилище не открыто: импорт заблокирован")
+                        return
+                }
 
                 when (AppInitializer.determineDataState(appContext)) {
                         DataState.FirstTimeUse, DataState.NoDataYet -> {
-                                // App not yet initialized (or initialized but no data file yet) - initialize
-                                // it now: create the data file from scratch (new salt), then the marker file.
+                                // Legitimate first-time creation: no vault file exists yet.
                                 val salt = CryptoService.generateSalt()
                                 withContext(Dispatchers.IO) {
                                         SecureStorage.saveEncryptedWithSalt(entries, decryptedPassword, dataPath, salt)
@@ -197,11 +217,10 @@ class CsvImportHost(private val mainViewModel: MainViewModel) : ViewModel() {
 
                         DataState.NormalUse -> {
                                 if (!SecureStorage.hasValidData(dataPath)) {
-                                        // Very unlikely, but just in case the data file became corrupted:
-                                        // delete both data and marker files so the app resets to FirstTimeUse.
-                                        AppInitializer.clearInstallMarker(appContext)
-                                        withContext(Dispatchers.IO) { SecureStorage.deleteDataFile(dataPath) }
-                                        notifyError("Файл данных повреждён и удалён. Импортируйте файл ещё раз.")
+                                        // Never delete the file here: block the vault and let the
+                                        // user decide through the recovery screen.
+                                        mainViewModel.markVaultBlocked(VaultBlockReason.OPEN_FAILED)
+                                        notifyError("Файл данных повреждён: требуется восстановление хранилища")
                                         return
                                 }
                                 // App initialized, data file exists - append imported entries and re-encrypt,
@@ -209,11 +228,17 @@ class CsvImportHost(private val mainViewModel: MainViewModel) : ViewModel() {
                                 val currentEntries = mainViewModel.uiState.value.allEntries
                                 val newEntries = currentEntries + entries
                                 val container = withContext(Dispatchers.IO) { SecureStorage.readContainer(dataPath) }
-                                val salt = if (container.salt.isNullOrEmpty()) {
-                                        CryptoService.generateSalt()
-                                } else {
-                                        android.util.Base64.decode(container.salt, android.util.Base64.URL_SAFE or android.util.Base64.NO_WRAP)
+                                if (container.salt.isNullOrEmpty()) {
+                                        // Missing salt means the container cannot be read correctly;
+                                        // writing with a new salt would silently destroy the vault.
+                                        mainViewModel.markVaultBlocked(VaultBlockReason.OPEN_FAILED)
+                                        notifyError("Файл данных повреждён: требуется восстановление хранилища")
+                                        return
                                 }
+                                val salt = android.util.Base64.decode(
+                                        container.salt,
+                                        android.util.Base64.URL_SAFE or android.util.Base64.NO_WRAP
+                                )
                                 withContext(Dispatchers.IO) {
                                         SecureStorage.saveEncryptedWithSalt(newEntries, decryptedPassword, dataPath, salt)
                                 }
@@ -222,14 +247,11 @@ class CsvImportHost(private val mainViewModel: MainViewModel) : ViewModel() {
                         }
 
                         DataState.SpuriousData -> {
-                                // determineDataState() already deleted the spurious file above; the app is
-                                // effectively in FirstTimeUse now - initialize it like the branch above.
-                                val salt = CryptoService.generateSalt()
-                                withContext(Dispatchers.IO) {
-                                        SecureStorage.saveEncryptedWithSalt(entries, decryptedPassword, dataPath, salt)
-                                }
-                                AppInitializer.markAppInitialized(appContext)
-                                mainViewModel.saveAndReload(entries)
+                                // Existing vault without an install marker: nothing may be written
+                                // over it and it must not be adopted. Only the explicit reset can
+                                // clear it.
+                                mainViewModel.markVaultBlocked(VaultBlockReason.ORPHANED_VAULT)
+                                notifyError("Найдено существующее хранилище: требуется восстановление")
                         }
                 }
         }
