@@ -1,1 +1,9 @@
-(empty)
+.gradle/
+build/
+app/build/
+.idea/
+.lingma/
+local.properties
+captures/
+*.jks
+*.keystore
