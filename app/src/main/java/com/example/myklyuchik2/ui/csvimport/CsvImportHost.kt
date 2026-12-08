@@ -12,6 +12,7 @@ import com.example.myklyuchik2.data.model.PasswordEntry
 import com.example.myklyuchik2.data.storage.DataState
 import com.example.myklyuchik2.data.storage.SecureStorage
 import com.example.myklyuchik2.data.storage.VaultBlockReason
+import com.example.myklyuchik2.R
 import com.example.myklyuchik2.ui.main.MainViewModel
 import com.example.myklyuchik2.utils.AppInitializer
 import java.io.File
@@ -78,7 +79,7 @@ class CsvImportHost(private val mainViewModel: MainViewModel) : ViewModel() {
                         // Central write gate: an unopened or blocked vault must never be
                         // overwritten by an import, not even before the file is parsed.
                         if (!mainViewModel.mayWriteVault()) {
-                                notifyError("Хранилище не открыто: импорт заблокирован")
+                                notifyError(context.getString(R.string.vault_write_refused_import))
                                 return@launch
                         }
                         try {
@@ -195,12 +196,12 @@ class CsvImportHost(private val mainViewModel: MainViewModel) : ViewModel() {
                 val dataPath = File(appContext.filesDir, "passwords.enc").absolutePath
 
                 if (!mainViewModel.mayWriteVault()) {
-                        notifyError("Хранилище не открыто: импорт заблокирован")
+                        notifyError(appContext.getString(R.string.vault_write_refused_import))
                         return
                 }
 
                 val decryptedPassword = mainViewModel.getDecryptedPassword().getOrElse {
-                        notifyError("Хранилище не открыто: импорт заблокирован")
+                        notifyError(appContext.getString(R.string.vault_write_refused_import))
                         return
                 }
 

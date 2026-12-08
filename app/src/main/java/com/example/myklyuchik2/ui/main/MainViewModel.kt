@@ -14,6 +14,8 @@ import com.example.myklyuchik2.data.storage.VaultBlockReason
 import com.example.myklyuchik2.data.storage.VaultOpenException
 import com.example.myklyuchik2.data.storage.VaultOpenState
 import com.example.myklyuchik2.data.storage.VaultWriteGuard
+import com.example.myklyuchik2.data.storage.VaultOpenTracker
+import com.example.myklyuchik2.R
 import com.example.myklyuchik2.ui.main.model.UiEvent
 import com.example.myklyuchik2.ui.main.model.UiState
 import kotlinx.coroutines.Dispatchers
@@ -85,7 +87,7 @@ class MainViewModel private constructor(
 			if (!dataFile.exists()) {
 				// No vault file yet (first-time use, or the app was reset): here an empty
 				// list is the legitimate "no data" answer, not a decryption error.
-				_uiState.update { it.copy(vaultOpen = VaultOpenState.NotOpened) }
+				setVaultOpenState(VaultOpenState.NotOpened)
 				publishEntries(emptyList())
 				return@launch
 			}
@@ -104,7 +106,7 @@ class MainViewModel private constructor(
 
 			try {
 				val entries = SecureStorage.loadEncrypted(dataPath, decryptedPassword)
-				_uiState.update { it.copy(vaultOpen = VaultOpenState.Opened) }
+				setVaultOpenState(VaultOpenState.Opened)
 				publishEntries(entries)
 			} catch (e: VaultOpenException) {
 				blockVault(VaultBlockReason.OPEN_FAILED)
@@ -115,19 +117,28 @@ class MainViewModel private constructor(
 		}
 	}
 
+	/** Single writer: tracker is the source of truth; UiState.vaultOpen is a projection. */
+	private fun setVaultOpenState(state: VaultOpenState) {
+		when (state) {
+			VaultOpenState.NotOpened -> VaultOpenTracker.markNotOpened()
+			VaultOpenState.Opened -> VaultOpenTracker.markOpened()
+			is VaultOpenState.Blocked -> VaultOpenTracker.markBlocked(state.reason)
+		}
+		_uiState.update { it.copy(vaultOpen = state) }
+	}
 	/**
 	 * Blocks every vault operation after an existing vault could not be opened. No
 	 * exception text, password, key or decrypted data is kept or published.
 	 */
 	private fun blockVault(reason: VaultBlockReason) {
+		setVaultOpenState(VaultOpenState.Blocked(reason))
 		_uiState.update {
 			it.copy(
 				isLoading = false,
 				error = null,
 				allEntries = emptyList(),
 				filteredEntries = emptyList(),
-				entryToEdit = null,
-				vaultOpen = VaultOpenState.Blocked(reason)
+				entryToEdit = null
 			)
 		}
 	}
@@ -146,14 +157,14 @@ class MainViewModel private constructor(
 	 * successfully in this process.
 	 */
 	fun mayWriteVault(): Boolean =
-		VaultWriteGuard.mayWrite(_uiState.value.vaultOpen, File(dataPath).exists())
+		VaultOpenTracker.mayWrite(dataPath)
 
 	/** Refuses a write and reports it; returns true when the caller must stop. */
 	private fun refusedBecauseVaultNotOpen(): Boolean {
 		if (mayWriteVault()) return false
 		// trySend: while the vault is blocked the recovery screen owns the UI, and no
 		// collector should be able to suspend a coroutine waiting for a snackbar.
-		_events.trySend(UiEvent.ShowError("Хранилище не открыто: изменения заблокированы"))
+		_events.trySend(UiEvent.ShowError(context.getString(R.string.vault_write_refused_changes)))
 		return true
 	}
 
@@ -169,6 +180,7 @@ class MainViewModel private constructor(
 		viewModelScope.launch {
 			val result = LocalVaultReset.resetAll(context)
 			if (result.success) {
+				VaultOpenTracker.reset()
 				_uiState.value = UiState()
 			}
 			onFinished(result.success)
@@ -327,7 +339,7 @@ class MainViewModel private constructor(
 	suspend fun getDecryptedPassword(): Result<String> {
 		// While the vault is blocked no caller may obtain the key material: this is the
 		// single choke point that starves every downstream read/write path.
-		if (_uiState.value.isVaultBlocked) {
+		if (VaultOpenTracker.isBlocked) {
 			return Result.failure(VaultOpenException())
 		}
 		val storage = SecurePasswordStorage.getInstance(context)
