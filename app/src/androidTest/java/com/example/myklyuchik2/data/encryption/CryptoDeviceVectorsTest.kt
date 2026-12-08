@@ -12,6 +12,10 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
+import com.example.myklyuchik2.data.storage.VaultOpenState
+import com.example.myklyuchik2.data.storage.VaultOpenTracker
+import org.junit.After
+import org.junit.Before
 
 /**
  * Step 2 Phase A: the device half of the frozen baseline.
@@ -40,6 +44,9 @@ class CryptoDeviceVectorsTest {
 	private val goldenTokenB64 =
 		"gAAAAABrB0OG66aOYlp2s6eTNYMH3Ejn3V-bINL2GEefHanadc4rS74RDA1bhzPDhaCEnDH3UHdsKrEi8CGG2jKXqpPY8UM1w3k3qyjTAZlLb_gW5shLoEY="
 	private val goldenTokenPlaintext = "Klyuchik golden token KAT 2026"
+
+	@Before fun resetTrackerBefore() { VaultOpenTracker.reset() }
+	@After  fun resetTrackerAfter()  { VaultOpenTracker.reset() }
 
 	/** Plaintext and the single entry stored inside `golden_vault.json`. */
 	private fun expectedEntry() = PasswordEntry(
@@ -158,6 +165,7 @@ class CryptoDeviceVectorsTest {
 	 */
 	@Test
 	fun containerJsonRoundTripsThroughSecureStorageAndKeepsItsSalt() {
+		VaultOpenTracker.setForTesting(VaultOpenState.Opened)
 		val context = instrumentation.targetContext
 		val vault = File(context.cacheDir, "round_trip_vault.enc")
 		val entries = listOf(expectedEntry())

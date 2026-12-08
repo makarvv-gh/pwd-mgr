@@ -43,4 +43,9 @@
     <string name="vault_recovery_delete_confirm_action">Удалить и начать заново</string>
     <string name="vault_recovery_delete_cancel">Отмена</string>
     <string name="vault_recovery_reset_failed">Не удалось завершить сброс. Данные могли быть удалены не полностью — повторите попытку.</string>
+
+    <string name="vault_write_refused_export">Хранилище не открыто: экспорт заблокирован</string>
+    <string name="vault_write_refused_import">Хранилище не открыто: импорт заблокирован</string>
+    <string name="vault_write_refused_save">Хранилище не открыто: сохранение заблокировано</string>
+    <string name="vault_write_refused_changes">Хранилище не открыто: изменения заблокированы</string>
 </resources>

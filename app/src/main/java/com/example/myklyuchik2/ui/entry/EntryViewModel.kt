@@ -13,6 +13,7 @@ import com.example.myklyuchik2.ui.main.model.UiState
 import com.example.myklyuchik2.utils.AppInitializer
 import com.example.myklyuchik2.data.storage.DataState
 import com.example.myklyuchik2.data.encryption.CryptoService
+import com.example.myklyuchik2.R
 import com.example.myklyuchik2.utils.DateFormatter
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -262,7 +263,7 @@ class EntryViewModel(
 					_formState.update {
 						it.copy(
 							isLoading = false,
-							error = "Хранилище не открыто: сохранение заблокировано"
+							error = context.getString(R.string.vault_write_refused_save)
 						)
 					}
 					return@launch

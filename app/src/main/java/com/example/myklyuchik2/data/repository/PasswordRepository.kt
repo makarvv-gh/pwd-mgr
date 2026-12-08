@@ -99,10 +99,9 @@ class PasswordRepository private constructor(
 			val verifyPassword = getCurrentPassword()
 			verifyPassword != null && constantTimeCompare(verifyPassword, newPassword)
 		} catch (e: Exception) {
-			e.printStackTrace()
+			Log.w("PasswordRepository", "Password change failed")
 			false
 		}
-		return true
 	}
 
 	private fun constantTimeCompare(a: String, b: String): Boolean {

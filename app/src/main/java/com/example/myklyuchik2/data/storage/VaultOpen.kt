@@ -5,6 +5,35 @@ import com.google.gson.JsonParseException
 import java.io.IOException
 import java.security.GeneralSecurityException
 
+import java.io.File
+import androidx.annotation.VisibleForTesting
+
+/** Refusal by the central write-gate. Fixed, secret-free; never logged with cause. */
+class VaultWriteRefusedException :
+	Exception("The vault write was refused by the open-state guard")
+
+/** Process-wide source of truth for open-state. MainViewModel is the sole writer. */
+object VaultOpenTracker {
+	@Volatile private var current: VaultOpenState = VaultOpenState.NotOpened
+	val state: VaultOpenState get() = current
+	val isBlocked: Boolean get() = current is VaultOpenState.Blocked
+
+	fun markOpened() { current = VaultOpenState.Opened }
+	fun markNotOpened() { current = VaultOpenState.NotOpened }
+	fun markBlocked(reason: VaultBlockReason) { current = VaultOpenState.Blocked(reason) }
+	fun reset() { current = VaultOpenState.NotOpened }
+
+	fun allowsWrite(path: String): Boolean =
+		VaultWriteGuard.mayWrite(current, File(path).exists())
+	fun mayWrite(path: String): Boolean = allowsWrite(path)
+	fun requireOpenForWrite(path: String) {
+		if (!allowsWrite(path)) throw VaultWriteRefusedException()
+	}
+
+	@VisibleForTesting(otherwise = VisibleForTesting.NONE)
+	fun setForTesting(state: VaultOpenState) { current = state }
+}
+
 /**
  * Raised when an EXISTING vault file cannot be opened: wrong master password,
  * HMAC verification failure, corrupted ciphertext, malformed container, missing

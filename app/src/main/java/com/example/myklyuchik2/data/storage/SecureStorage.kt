@@ -61,6 +61,7 @@ object SecureStorage {
 		outputFile: String,
 		salt: ByteArray
 	) {
+		VaultOpenTracker.requireOpenForWrite(outputFile)
 		val plainJson = gson.toJson(entries.map { it.toDict() })
 		val encrypted = CryptoService.encryptWithSalt(plainJson, masterPassword, salt)
 		val container = StorageContainer(encrypted.salt, encrypted.encryptedData)
