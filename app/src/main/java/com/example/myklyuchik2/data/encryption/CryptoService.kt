@@ -99,7 +99,7 @@ object CryptoService {
 	 *
 	 * Added by Step 3b-1 so a caller that holds a container and a password can obtain the key
 	 * ONCE and hand it to the session. Base64 stays confined to this object (CRYPTO_SPEC rule):
-	 * `session/*` must never touch encodings, which also keeps it Android-free and JVM-testable.
+	 * The session package must never touch encodings, which also keeps it Android-free and JVM-testable.
 	 *
 	 * This performs no verification of its own: the returned key equals exactly what the
 	 * password-based path would derive. Verification happens implicitly when the token's HMAC is
