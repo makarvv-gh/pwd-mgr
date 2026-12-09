@@ -35,7 +35,13 @@ jobs:
         run: |
           chmod +x ./gradlew
           ./gradlew assembleDebug testDebugUnitTest --no-daemon --stacktrace
-
+          
+      - name: Test totals
+        if: always()
+        run: |
+          grep -ho '<testsuite [^>]*' app/build/test-results/testDebugUnitTest/*.xml \
+            | sed 's/ timestamp.*//' || true
+            
       - name: Upload reports
         if: always()
         uses: actions/upload-artifact@v4
