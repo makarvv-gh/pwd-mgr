@@ -1,4 +1,76 @@
 # AGENT_HANDOFF — MyKlyuchik2 (Android password notebook)
+# CURRENT STATE — 2026-12-09 (authoritative; supersedes anything below that conflicts)
+
+## Completed
+- Step 0/0b: audits -> docs/PROJECT_FACTS.md
+- Step 1: JUnit bootstrap + session types (VaultSession, SecretKeyHolder). NOT yet
+  used for key custody.
+- Plaintext logging removed.
+- Step 1.5: fail-closed vault open. No silent deletion anywhere. Blocking recovery
+  screen; Exit preserves the file; Delete-and-start-fresh requires a second
+  confirmation. Smoke-tested end to end (8 checks + empty-file variant).
+- Step 2 A/B/C: crypto seam. VaultCrypto = pure JCE core (no android.*);
+  CryptoService = Base64/container boundary. Goldens frozen at ea5f51f.
+- Step 3a: central write guard (below).
+
+## Write guard — the invariant
+- `VaultOpenTracker` (@Volatile, in data/storage/VaultOpen.kt) is the SINGLE source
+  of truth for open-state. `MainViewModel.setVaultOpenState()` is the only writer.
+  `UiState.vaultOpen` is a READ-ONLY projection; nothing else may copy() it.
+- Enforcement: `VaultOpenTracker.requireOpenForWrite(outputFile)` is the first line
+  of `SecureStorage.saveEncryptedWithSalt`. `saveEncrypted` is covered by
+  delegation; BOTH entry points have tests.
+- Semantics: Opened -> allow; NotOpened AND file absent -> allow;
+  NotOpened AND file exists -> refuse; Blocked(any reason) -> refuse.
+- Refusal throws `VaultWriteRefusedException` BEFORE any crypto or file write.
+  The file is left byte-identical.
+
+## Crypto — FROZEN
+No algorithm, constant, iteration-count, salt-lifecycle or container-format change
+without an explicit step. Base64 is `URL_SAFE or NO_WRAP`, one application per
+field, confined to CryptoService with one documented decode-only exception in
+`SecureStorage.saveEncrypted`. See docs/CRYPTO_SPEC.md.
+
+## Tests — 66 JVM / 10 device
+Split policy: `SecureStorage` reaches `android.util.Base64` via CryptoService, so
+JVM tests may assert ONLY the refusal path (throws before crypto). Every allow-path
+assertion must be instrumented. Goldens must never be regenerated to make a test
+pass.
+
+## CI
+`.github/workflows/ci.yml` runs on push to ANY branch: JDK 21, runner's preinstalled
+Android SDK, `assembleDebug` + `testDebugUnitTest`. Merge only when CI is green on
+the correct commit. Device tests are manual (emulator, PIN set).
+
+## Agent workflow
+The coding agent is cloud-based and CANNOT build or test (no Android SDK in its
+sandbox). CI is the verifier. Tasks must be small enough to finish inside the
+tool-call quota. **Commit before publishing** — Publish pushes committed state
+only; uncommitted sandbox work is lost. Agent works on its own branch; never push
+to extended_ver5; no force-push, no history rewriting.
+
+## Named debts
+1. 2026-12-07 — Two parallel state machines (VaultOpenState vs VaultState) plus a
+   duplicated file-existence check. Step 3b folds open-state into VaultSession and
+   retires the tracker's writable half.
+2. 2026-12-07 — changePassword atomicity: a crash between encryptAndStorePassword
+   and the vault re-encrypt can leave a new password with old ciphertext. The guard
+   removes refusal-induced mismatch only.
+3. Full i18n audit — many hardcoded literals remain; out of scope so far.
+4. Backup rules: "reinstall = fresh start" is policy but not yet enforced via
+   allowBackup / dataExtractionRules.
+5. ASCII-only master password: decided, NOT implemented. Must validate at
+   set/change only, never at unlock.
+6. Format v2 (version + iteration count on disk): deferred.
+
+## Next task — Step 3b
+Fold open-state into VaultSession; make the session the sole custodian of the
+32-byte combined key; replace the fake password string-comparison with real
+derive-and-verify. No biometrics yet (that is Step 4).
+
+## Standing invariants
+No secrets in logs. No new dependencies without approval. Plan first, no code
+until approved. Verify against real code, never against a report.
 
 Cold-start brief for a new conversation. Read this first, then the audit. Every claim
 below was verified against the working tree on 2026-11-25, not copied from the audit
