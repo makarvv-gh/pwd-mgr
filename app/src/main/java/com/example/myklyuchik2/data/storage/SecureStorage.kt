@@ -83,14 +83,52 @@ object SecureStorage {
 	}
 
 	/**
-	 * Loads the entries of the vault at [inputFile].
+	 * Loads the entries of the vault at [inputFile] using [masterPassword].
+	 *
+	 * Step 3b-1: this is now a thin wrapper over the shared fail-closed parse — it derives
+	 * the combined key from the container salt via [CryptoService.deriveKeyForContainer] and
+	 * decrypts through the same key-based path as [loadEncryptedWithKey], so there is exactly
+	 * ONE parse implementation and the password/key entry points cannot drift. Behaviour is
+	 * unchanged: same exceptions, same order of checks (the derivation runs inside the
+	 * fail-closed reader, so a malformed container still fails before any PBKDF2 work).
+	 */
+	fun loadEncrypted(inputFile: String, masterPassword: String): List<PasswordEntry> {
+		return openVault(inputFile) { container ->
+			CryptoService.decryptFromContainer(
+					container,
+					CryptoService.deriveKeyForContainer(container, masterPassword)
+			)
+		}
+	}
+
+	/**
+	 * Loads the entries of the vault at [inputFile] with an already derived [combinedKey]
+	 * (the 32-byte key produced by [CryptoService.deriveKeyForContainer]). This is the path a
+	 * session-key caller uses; it reuses the IDENTICAL fail-closed parse as [loadEncrypted]:
+	 * missing file → empty list, existing file → every failure becomes [VaultOpenException].
+	 *
+	 * A wrong key fails the token HMAC, which [VaultOpenReader] converts to
+	 * [VaultOpenException] — callers must treat that as an open failure and must not write.
+	 */
+	fun loadEncryptedWithKey(inputFile: String, combinedKey: ByteArray): List<PasswordEntry> {
+		return openVault(inputFile) { container ->
+			CryptoService.decryptFromContainer(container, combinedKey)
+		}
+	}
+
+	/**
+	 * The single fail-closed vault-open parse shared by both entry points above.
 	 *
 	 * Fails closed: a missing file is the legitimate "no data yet" case and yields an
 	 * empty list, but an EXISTING file that cannot be read, parsed or decrypted throws
 	 * [VaultOpenException] instead of pretending the vault is empty. Callers must not
-	 * write anything after such a failure — see [VaultWriteGuard].
+	 * write anything after such a failure — see [VaultWriteGuard]. [decrypt] receives the
+	 * validated container fields and returns the plaintext JSON.
 	 */
-	fun loadEncrypted(inputFile: String, masterPassword: String): List<PasswordEntry> {
+	private fun openVault(
+		inputFile: String,
+		decrypt: (CryptoService.EncryptedContainer) -> String
+	): List<PasswordEntry> {
 		val file = File(inputFile)
 		// Case A: no vault file yet — legitimate "no data" behaviour, not an error.
 		if (!file.exists()) return emptyList()
@@ -102,22 +140,21 @@ object SecureStorage {
 			if (jsonContent.trim().isEmpty()) throw VaultOpenException()
 
 			val container: StorageContainer? =
-				gson.fromJson(jsonContent, StorageContainer::class.java)
+					gson.fromJson(jsonContent, StorageContainer::class.java)
 			if (container == null ||
-				container.salt.isBlank() ||
-				container.encrypted_data.isBlank()
+					container.salt.isBlank() ||
+					container.encrypted_data.isBlank()
 			) {
 				throw VaultOpenException()
 			}
 
-			val decryptedJson = CryptoService.decrypt(
-				CryptoService.EncryptedContainer(container.salt, container.encrypted_data),
-				masterPassword
+			val decryptedJson = decrypt(
+					CryptoService.EncryptedContainer(container.salt, container.encrypted_data)
 			)
 
 			val type = object : TypeToken<List<Map<String, Any>>>() {}.type
 			val listOfMaps: List<Map<String, Any>> =
-				gson.fromJson(decryptedJson, type) ?: throw VaultOpenException()
+					gson.fromJson(decryptedJson, type) ?: throw VaultOpenException()
 			listOfMaps.map { PasswordEntry.fromDict(it) }
 		}
 	}

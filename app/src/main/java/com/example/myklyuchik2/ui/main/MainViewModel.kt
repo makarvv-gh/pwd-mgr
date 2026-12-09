@@ -16,6 +16,10 @@ import com.example.myklyuchik2.data.storage.VaultOpenState
 import com.example.myklyuchik2.data.storage.VaultWriteGuard
 import com.example.myklyuchik2.data.storage.VaultOpenTracker
 import com.example.myklyuchik2.R
+import com.example.myklyuchik2.data.encryption.CryptoService
+import com.example.myklyuchik2.session.LockReason
+import com.example.myklyuchik2.session.UnlockMethod
+import com.example.myklyuchik2.session.VaultSessionProvider
 import com.example.myklyuchik2.ui.main.model.UiEvent
 import com.example.myklyuchik2.ui.main.model.UiState
 import kotlinx.coroutines.Dispatchers
@@ -99,20 +103,38 @@ class MainViewModel private constructor(
 			}
 			if (decryptedPassword == null) {
 				// The stored master password cannot be retrieved, so the existing vault
-				// cannot be opened: fail closed instead of showing an empty vault.
+				// cannot be opened: fail closed instead of showing an empty vault. No key can
+				// exist for it either: make sure the session holds no stale one.
 				blockVault(VaultBlockReason.OPEN_FAILED)
+				VaultSessionProvider.session.lock(LockReason.INVALIDATED)
 				return@launch
 			}
 
 			try {
-				val entries = SecureStorage.loadEncrypted(dataPath, decryptedPassword)
+				// Step 3b-1: derive the combined key ONCE from the container salt and open
+				// the vault through the key-based path, then hand the verified key to the
+				// session. The password-based wrapper derives exactly the same key, so this
+				// changes no behaviour — it only captures custody. Salt decoding stays inside
+				// CryptoService (session/* must not touch Base64).
+				val containerFields = SecureStorage.readContainer(dataPath)
+				val container = CryptoService.EncryptedContainer(
+					containerFields.salt,
+					containerFields.encrypted_data
+				)
+				val combinedKey = CryptoService.deriveKeyForContainer(container, decryptedPassword)
+				val entries = SecureStorage.loadEncryptedWithKey(dataPath, combinedKey)
+				// The token HMAC verified against this key, so the vault is genuinely open:
+				// publish Unlocked BEFORE marking Opened, mirroring "opened => key held".
+				VaultSessionProvider.session.onUnlocked(combinedKey, UnlockMethod.MASTER_PASSWORD)
 				setVaultOpenState(VaultOpenState.Opened)
 				publishEntries(entries)
 			} catch (e: VaultOpenException) {
 				blockVault(VaultBlockReason.OPEN_FAILED)
+				VaultSessionProvider.session.lock(LockReason.INVALIDATED)
 			} catch (e: Exception) {
 				// Unexpected I/O or crypto failure on an EXISTING vault: still fail closed.
 				blockVault(VaultBlockReason.OPEN_FAILED)
+				VaultSessionProvider.session.lock(LockReason.INVALIDATED)
 			}
 		}
 	}
@@ -131,6 +153,10 @@ class MainViewModel private constructor(
 	 * exception text, password, key or decrypted data is kept or published.
 	 */
 	private fun blockVault(reason: VaultBlockReason) {
+		// A blocked vault never keeps a live key: lock first so no window exists where
+		// the tracker says Blocked while the session still offers the key. Idempotent
+		// when the session was already Locked (the normal state before Step 3b lands).
+		VaultSessionProvider.session.lock(LockReason.INVALIDATED)
 		setVaultOpenState(VaultOpenState.Blocked(reason))
 		_uiState.update {
 			it.copy(
@@ -181,6 +207,9 @@ class MainViewModel private constructor(
 			val result = LocalVaultReset.resetAll(context)
 			if (result.success) {
 				VaultOpenTracker.reset()
+				// The vault file and the stored password are gone: zeroize any held key and
+				// return the session to Locked so nothing survives a confirmed reset.
+				VaultSessionProvider.session.lock(LockReason.MANUAL)
 				_uiState.value = UiState()
 			}
 			onFinished(result.success)
