@@ -62,11 +62,42 @@ to extended_ver5; no force-push, no history rewriting.
 5. ASCII-only master password: decided, NOT implemented. Must validate at
    set/change only, never at unlock.
 6. Format v2 (version + iteration count on disk): deferred.
+7. saveEncrypted with no existing container produces an unloadable vault; reachable only if a caller uses it for first-entry creation
 
 ## Next task — Step 3b
 Fold open-state into VaultSession; make the session the sole custodian of the
 32-byte combined key; replace the fake password string-comparison with real
 derive-and-verify. No biometrics yet (that is Step 4).
+
+### Step 3b progress — 2026-12-11
+
+Tests now 66 JVM / 19 device.
+
+- 3b-1: loadEntries derives the combined key once, opens via loadEncryptedWithKey,
+  and hands the verified key to VaultSessionProvider.session.onUnlocked BEFORE
+  marking Opened. blockVault locks the session first; confirmVaultReset locks it.
+- Gate cleared: PasswordRepository.changePassword reads entries FROM DISK before
+  storing the new password, and now succeeds when no vault file exists yet.
+- 3b-2a: CryptoService.saltOf + SecureStorage.saveEncryptedWithKey (guard first,
+  salt preserved byte-for-byte, fails closed on blank salt). SecureStorage no
+  longer imports android.util.Base64 — the CRYPTO_SPEC exception is retired.
+- 3b-2b: MainViewModel.saveAndPersist uses the session key when Unlocked, falls
+  back to the unchanged password path when Locked, and never publishes entries
+  that failed to persist.
+
+Deferred (not blocking Step 4): folding VaultOpenState into VaultState and
+retiring VaultOpenTracker's writable half.
+
+Additional debts:
+7. saveEncrypted with no existing container derives from an empty salt and writes
+   an unloadable vault. Latent: first-entry creation goes through
+   EntryViewModel.saveEntryWithNewDataFile, which generates a fresh salt.
+8. SecurePasswordStorage still has IV-hex logging and key-info helpers marked
+   "TODO: REMOVE IN PRODUCTION". Not key material, but must go before release.
+
+Next: splash derive-and-verify with a sealed result
+(Success / WrongPassword / VaultUnopenable / NoVault), routing VaultUnopenable to
+the recovery screen — never a bare "wrong password" that traps the user.
 
 ## Standing invariants
 No secrets in logs. No new dependencies without approval. Plan first, no code

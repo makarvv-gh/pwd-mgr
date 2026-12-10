@@ -20,9 +20,7 @@ Rules that keep the map valid:
 
 - `VaultCrypto` must never import `android.*`; it takes and returns raw `ByteArray`s so the
   whole algorithm stays JVM-unit-testable.
-- 'CryptoService' owns the single URL_SAFE or NO_WRAP encode/decode pair and is the only class that may apply Base64 to vault fields.
-Documented exception (legacy): SecureStorage.saveEncrypted — live caller MainViewModel.saveAndPersist() — decodes the container's salt itself, using identical flags (URL_SAFE or NO_WRAP), decode-only. It was left in place during Step 2 to preserve the signature freeze. No other class applies Base64 to container fields.
-New code must not add Base64 outside CryptoService. The legacy exception should be folded into CryptoService when that re-save path is next refactored — not as part of Step 2.
+- CryptoService owns the single URL_SAFE or NO_WRAP encode/decode pair and is the only class that applies Base64 to vault fields. There are no exceptions: SecureStorage obtains raw salt bytes via CryptoService.saltOf. New code must not add Base64 outside CryptoService.
 - `SecureStorage` holds no cryptographic logic; it calls the password-based wrappers.
 
 Call flows:
