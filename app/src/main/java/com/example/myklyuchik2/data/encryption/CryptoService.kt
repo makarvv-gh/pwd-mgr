@@ -111,4 +111,15 @@ object CryptoService {
 		val salt = decodeFromContainer(container.salt)
 		return VaultCrypto.deriveKey(password, salt)
 	}
+	// ---- salt access (Step 3b-2a) --------------------------------------------------
+
+	/**
+	 * Returns the raw salt bytes stored in [container].
+	 *
+	 * Added so a key-based writer can re-save with the ORIGINAL salt without touching
+	 * Base64 itself. Encoding stays confined to this object; the session package must
+	 * never see encodings. Flags are the frozen URL_SAFE or NO_WRAP pair.
+	 */
+	fun saltOf(container: EncryptedContainer): ByteArray =
+		decodeFromContainer(container.salt)
 }

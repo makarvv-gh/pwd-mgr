@@ -7,8 +7,6 @@ import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
 import java.io.File
 import android.util.Log
-import android.util.Base64
-
 
 /**
  * Represents the possible states of the data file and marker file combination
@@ -74,11 +72,10 @@ object SecureStorage {
 		masterPassword: String,
 		outputFile: String
 	) {
-		// Generate a new salt by reading the container (which will be empty)
-		val container = readContainer(outputFile)
-		val salt = Base64.decode(container.salt, Base64.URL_SAFE or Base64.NO_WRAP)
-
-		// Use the new method with explicit salt
+		val stored = readContainer(outputFile)
+		val salt = CryptoService.saltOf(
+			CryptoService.EncryptedContainer(stored.salt, stored.encrypted_data)
+		)
 		saveEncryptedWithSalt(entries, masterPassword, outputFile, salt)
 	}
 
@@ -203,5 +200,33 @@ object SecureStorage {
 			file.delete()
 			Log.d("SecureStorage", "Data file deleted by explicit local reset")
 		}
+	}
+	/**
+	 * Re-saves [entries] with an already derived [combinedKey] (the session key).
+	 *
+	 * The original container salt is read back and written unchanged: altering it would
+	 * make the password-based path derive a different key later. Refuses before any
+	 * crypto or file write when the vault is not open.
+	 */
+	fun saveEncryptedWithKey(
+		entries: List<PasswordEntry>,
+		combinedKey: ByteArray,
+		outputFile: String
+	) {
+		VaultOpenTracker.requireOpenForWrite(outputFile)
+		val stored = readContainer(outputFile)
+		if (stored.salt.isBlank()) {
+			// No original salt to preserve. Writing would produce a vault the password
+			// path cannot open, so fail closed instead of creating an unreadable file.
+			throw IllegalStateException("Cannot re-save with a key: the vault has no salt")
+		}
+		val salt = CryptoService.saltOf(
+			CryptoService.EncryptedContainer(stored.salt, stored.encrypted_data)
+		)
+		val plainJson = gson.toJson(entries.map { it.toDict() })
+		val encrypted = CryptoService.encryptToContainer(plainJson, combinedKey, salt)
+		File(outputFile).writeText(
+			gson.toJson(StorageContainer(encrypted.salt, encrypted.encryptedData))
+		)
 	}
 }
