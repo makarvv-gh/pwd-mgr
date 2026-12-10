@@ -42,7 +42,6 @@ class PasswordRepository private constructor(
 	suspend fun isPasswordSet(): Boolean = securePasswordStorage.isPasswordSet()
 
 	suspend fun changePassword(oldPassword: String, newPassword: String): Boolean {
-		// Validate inputs
 		if (oldPassword.isEmpty() || newPassword.isEmpty()) {
 			return false
 		}
@@ -55,47 +54,37 @@ class PasswordRepository private constructor(
 		}
 
 		return try {
-			// Get current password from storage
 			val currentPassword = getCurrentPassword() ?: return false
-
-			// Constant-time comparison
 			if (!constantTimeCompare(oldPassword, currentPassword)) {
 				return false
 			}
 
-			// Update with new password
-			val success = securePasswordStorage.encryptAndStorePassword(newPassword)
-			if (!success) {
+			val dataPath = File(appContext.filesDir, "passwords.enc").absolutePath
+			val vaultExists = File(dataPath).exists()
+
+			// Read entries from DISK, never from UI state, and do it BEFORE storing the new
+			// password: a failed read must abort without having mutated anything.
+			val currentEntries = if (vaultExists) {
+				SecureStorage.loadEncrypted(dataPath, currentPassword)
+			} else {
+				emptyList()
+			}
+
+			if (!securePasswordStorage.encryptAndStorePassword(newPassword)) {
 				return false
 			}
 
-			// Add this new code to re-encrypt the entries file
-			try {
-				// Get the current entries from MainViewModel or from memory
-				val currentEntries = mainViewModel.uiState.value.allEntries
-
-				// Get the data path
-				val dataPath = File(appContext.filesDir, "passwords.enc").absolutePath
-
-				// Get the container to access the existing salt
+			// No vault file yet: the stored password is changed and there is nothing to rekey.
+			if (vaultExists) {
 				val container = SecureStorage.readContainer(dataPath)
 				if (container.salt.isNullOrEmpty()) {
-					// Never fall back to a freshly generated salt: that would leave the
-					// existing ciphertext undecryptable.
 					Log.e("PasswordRepository", "Error re-encrypting entries: missing salt")
 					return false
 				}
 				val salt = Base64.decode(container.salt, Base64.URL_SAFE or Base64.NO_WRAP)
-
-				// Re-encrypt with the same salt but new password
 				SecureStorage.saveEncryptedWithSalt(currentEntries, newPassword, dataPath, salt)
-			} catch (e: Exception) {
-				// Log the error but continue with password change
-				Log.e("PasswordRepository", "Error re-encrypting entries", e)
-				return false
 			}
 
-			// Round-trip verification
 			val verifyPassword = getCurrentPassword()
 			verifyPassword != null && constantTimeCompare(verifyPassword, newPassword)
 		} catch (e: Exception) {
