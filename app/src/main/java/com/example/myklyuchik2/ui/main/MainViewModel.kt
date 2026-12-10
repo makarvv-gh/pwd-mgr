@@ -19,6 +19,7 @@ import com.example.myklyuchik2.R
 import com.example.myklyuchik2.data.encryption.CryptoService
 import com.example.myklyuchik2.session.LockReason
 import com.example.myklyuchik2.session.UnlockMethod
+import com.example.myklyuchik2.session.VaultState
 import com.example.myklyuchik2.session.VaultSessionProvider
 import com.example.myklyuchik2.ui.main.model.UiEvent
 import com.example.myklyuchik2.ui.main.model.UiState
@@ -248,17 +249,37 @@ class MainViewModel private constructor(
 	}
 
 	/**
-	 * Persists [entries] to the encrypted store AND publishes them into [uiState].
-	 * Used by all in-app mutations (add/update/delete).
+	 * Persists [entries] AND publishes them into [uiState].
+	 *
+	 * When the session holds a verified key, the write uses it: no password re-fetch and
+	 * no second PBKDF2 derivation. When it does not (no vault opened yet in this process),
+	 * the previous password path is used unchanged.
 	 */
 	private suspend fun saveAndPersist(entries: List<PasswordEntry>) {
 		// Belt and braces: no caller may reach the write primitive while the vault is
 		// not open, so a failed open can never be persisted over the real file.
 		if (!mayWriteVault()) return
-		val storage = SecurePasswordStorage.getInstance(context)
-		val decryptedPassword = storage.decryptPassword() ?: return
-		withContext(Dispatchers.IO) {
-			SecureStorage.saveEncrypted(entries, decryptedPassword, dataPath)
+
+		val state = VaultSessionProvider.session.state.value
+		try {
+			if (state is VaultState.Unlocked) {
+				withContext(Dispatchers.IO) {
+					state.key.withKey { key ->
+						SecureStorage.saveEncryptedWithKey(entries, key, dataPath)
+					}
+				}
+			} else {
+				val decryptedPassword =
+					SecurePasswordStorage.getInstance(context).decryptPassword() ?: return
+				withContext(Dispatchers.IO) {
+					SecureStorage.saveEncrypted(entries, decryptedPassword, dataPath)
+				}
+			}
+		} catch (e: Exception) {
+			// Refusal, a session locked mid-write, or an I/O failure: never crash, never
+			// publish entries that were not persisted. No secret or exception text logged.
+			Log.w("MainViewModel", "Vault write failed; state not updated")
+			return
 		}
 		publishEntries(entries)
 	}
