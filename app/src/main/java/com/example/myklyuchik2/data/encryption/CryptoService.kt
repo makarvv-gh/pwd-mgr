@@ -91,4 +91,24 @@ object CryptoService {
 		val token = decodeFromContainer(container.encryptedData)
 		return VaultCrypto.decryptWithKey(token, combinedKey)
 	}
+
+	// ---- key capture (Step 3b-1) -----------------------------------------------------------
+
+	/**
+	 * Derives the 32-byte combined vault key for [password] from the salt stored in [container].
+	 *
+	 * Added by Step 3b-1 so a caller that holds a container and a password can obtain the key
+	 * ONCE and hand it to the session. Base64 stays confined to this object (CRYPTO_SPEC rule):
+	 * The session package must never touch encodings, which also keeps it Android-free and JVM-testable.
+	 *
+	 * This performs no verification of its own: the returned key equals exactly what the
+	 * password-based path would derive. Verification happens implicitly when the token's HMAC is
+	 * checked — [decryptFromContainer] throws [SecurityException] on a wrong key. A malformed
+	 * salt field fails fast with [IllegalArgumentException], before the expensive derivation,
+	 * exactly as in [decrypt].
+	 */
+	fun deriveKeyForContainer(container: EncryptedContainer, password: String): ByteArray {
+		val salt = decodeFromContainer(container.salt)
+		return VaultCrypto.deriveKey(password, salt)
+	}
 }
