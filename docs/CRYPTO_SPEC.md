@@ -14,8 +14,7 @@ these bytes exactly; every quirk listed below is part of the format and must not
 | Container boundary | `app/src/main/java/com/example/myklyuchik2/data/encryption/CryptoService.kt` | The single Base64 encode/decode pair for both container fields; password-based entry points (`encryptWithSalt`, `decrypt`); key-based entry points (`encryptToContainer`, `decryptFromContainer`); nested `EncryptedContainer` | `android.util.Base64` (the only `android.*` import in the crypto package) |
 | Vault file storage | `app/src/main/java/com/example/myklyuchik2/data/storage/SecureStorage.kt` | Gson container JSON, file I/O, fail-closed load, legacy re-save path | Gson, `java.io.File`; its legacy salt decode uses the same Base64 flags |
 | Master-password store | `app/src/main/java/com/example/myklyuchik2/data/storage/SecurePasswordStorage.kt` | Stores the master password itself, encrypted with an AndroidKeyStore AES-256-GCM key, in `SharedPreferences` | AndroidKeyStore, `Base64.DEFAULT` — **not** part of the vault container format |
-| Callers | `ui/main/MainViewModel.kt`, `ui/entry/EntryViewModel.kt`, `ui/csvimport/CsvImportHost.kt`, `data/repository/PasswordRepository.kt` | Choose when to save/open; always go through `SecureStorage` | — |
-
+| Callers | `ui/main/MainViewModel.kt`, `ui/entry/EntryViewModel.kt`, `ui/csvimport/CsvImportHost.kt`, `data/repository/PasswordRepository.kt`, `ui/splash/SplashAuth.kt` | Choose when to save/open; always go through `SecureStorage`. `SplashAuth` (Step 3b-3) is a read-only verify probe: derives via `deriveKeyForContainer`, opens via `loadEncryptedWithKey`, never writes and never holds the key for the session | — |
 Rules that keep the map valid:
 
 - `VaultCrypto` must never import `android.*`; it takes and returns raw `ByteArray`s so the
@@ -43,7 +42,7 @@ read (password path, locked):
              → VaultCrypto.decryptWithKey(token, combinedKey)     // step 4
          → Gson parse → entries
 
-key path (reserved for a cached session key):
+key path (in use since Step 3b-2b for session-key saves, and Step 3b-3 for the splash verify probe):
   CryptoService.encryptToContainer(data, combinedKey, salt)
   CryptoService.decryptFromContainer(container, combinedKey)         // no derivation
 ```

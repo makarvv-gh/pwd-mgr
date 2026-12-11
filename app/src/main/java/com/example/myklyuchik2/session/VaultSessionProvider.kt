@@ -7,9 +7,10 @@ package com.example.myklyuchik2.session
  * session that survives configuration changes and dies with the process — no
  * Context, no Application subclass, no DI framework.
  *
- * Not referenced by the app yet: wiring the session in as the single owner of the
- * vault key is a later step. Tests must construct [VaultSession] directly so no
- * global state is shared between them.
+ * Wired in Step 3b-2b: MainViewModel.loadEntries is the sole caller of
+ * [VaultSession.onUnlocked]; blockVault and confirmVaultReset lock and zeroize it.
+ * Tests must construct [VaultSession] directly so no global state is shared
+ * between them.
  */
 object VaultSessionProvider {
 	val session: VaultSession by lazy { VaultSession(AndroidClock()) }
