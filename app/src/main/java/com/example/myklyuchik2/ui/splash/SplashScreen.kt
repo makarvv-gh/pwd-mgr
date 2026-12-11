@@ -22,17 +22,22 @@ import com.example.myklyuchik2.R
 import com.example.myklyuchik2.data.storage.SecurePasswordStorage
 import com.example.myklyuchik2.ui.theme.MyKlyuchikTheme
 import com.example.myklyuchik2.utils.Constants
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
 
 @Composable
 fun SplashScreen(
 	onAuthenticated: () -> Unit,
+	onVaultUnopenable: () -> Unit,
 	modifier: Modifier = Modifier
 ) {
 	var password by remember { mutableStateOf("") }
 	var isError by remember { mutableStateOf(false) }
+	var isChecking by remember { mutableStateOf(false) }
 	val focusRequester = remember { FocusRequester() }
 	val coroutineScope = rememberCoroutineScope()
 	val lifecycleOwner = LocalLifecycleOwner.current
@@ -97,10 +102,12 @@ fun SplashScreen(
 					coroutineScope = coroutineScope,
 					context = context, // Pass context here
 					onAuthenticated = onAuthenticated,
-					isError = isError,
-					setIsError = { newError -> isError = newError }
+					onVaultUnopenable = onVaultUnopenable,
+					setIsError = { newError -> isError = newError },
+					setIsChecking = { checking -> isChecking = checking }
 				)
 			},
+			enabled = !isChecking,
 			modifier = Modifier.fillMaxWidth(0.8f)
 		) {
 			Text("Войти")
@@ -110,27 +117,26 @@ fun SplashScreen(
 private fun launchAndAuthenticate(
 	password: String,
 	coroutineScope: CoroutineScope,
-	context: android.content.Context, // Accept context as a parameter
+	context: android.content.Context,
 	onAuthenticated: () -> Unit,
-	isError: Boolean,
-	setIsError: (Boolean) -> Unit
+	onVaultUnopenable: () -> Unit,
+	setIsError: (Boolean) -> Unit,
+	setIsChecking: (Boolean) -> Unit
 ) {
 	coroutineScope.launch {
-		// Use the passed-in context directly
-		if (context == null) {
-			setIsError(true)
-			return@launch
+		setIsChecking(true)
+		val result = withContext(Dispatchers.IO) {
+			val stored = runCatching {
+				SecurePasswordStorage.getInstance(context).decryptPassword()
+			}.getOrNull()
+			val vaultPath = File(context.filesDir, "passwords.enc").absolutePath
+			deriveAndVerify(password, stored, vaultPath)
 		}
-
-		// Get the storage instance
-		val storage = SecurePasswordStorage.getInstance(context)
-		val decryptedPassword = storage.decryptPassword()
-
-		// Handle authentication
-		if (password == decryptedPassword) {
-			onAuthenticated()
-		} else {
-			setIsError(true)
+		setIsChecking(false)
+		when (result) {
+			SplashResult.Success, SplashResult.NoVault -> onAuthenticated()
+			SplashResult.WrongPassword -> setIsError(true)
+			SplashResult.VaultUnopenable -> onVaultUnopenable()
 		}
 	}
 }
@@ -139,6 +145,6 @@ private fun launchAndAuthenticate(
 @Composable
 private fun SplashScreenPreview() {
 	MyKlyuchikTheme {
-		SplashScreen(onAuthenticated = {})
+		SplashScreen(onAuthenticated = {}, onVaultUnopenable = {})
 	}
 }

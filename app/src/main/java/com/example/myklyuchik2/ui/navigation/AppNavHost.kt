@@ -136,7 +136,17 @@ fun AppNavHost(
 			SplashScreen(
 				onAuthenticated = { navController.navigate(Screen.Main.route) {
 					popUpTo(Screen.Splash.route) { inclusive = true }
-				} }
+				} },
+				onVaultUnopenable = {
+					// The typed password matched, but the vault itself cannot be opened:
+					// block through the ViewModel (the sole open-state writer) and let
+					// MainScreen's in-place recovery host take over. Never a bare
+					// "wrong password" here.
+					mainViewModel.markVaultBlocked(VaultBlockReason.OPEN_FAILED)
+					navController.navigate(Screen.Main.route) {
+						popUpTo(Screen.Splash.route) { inclusive = true }
+					}
+				}
 			)
 		}
 
