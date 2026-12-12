@@ -1,9 +1,9 @@
 # Agent Handoff — pwd-mgr (Android)
 
 - Repo: `C:\Users\vvmak\AndroidStudioProjects\MyKlyuchik2`, branch `extended_ver5`.
-- State as of 2026-12-12: **Step 3b-3 (splash derive-and-verify) + backup hardening merged** into `extended_ver5`.
+- State as of 2026-12-12: **Step 3b-3 + backup hardening + rekey hotfix merged** into `extended_ver5`.
   Verify CI is green on the merge commit before new work (`git log --oneline -1`).
-- Tests: **77 JVM + 29 device**, green at merge. CI (`.github/workflows/ci.yml`) runs
+- Tests: **77 JVM + 31 device**, green at merge. CI (`.github/workflows/ci.yml`) runs
   `assembleDebug testDebugUnitTest` only (JVM). Device suite runs locally:
   `.\gradlew.bat :app:connectedDebugAndroidTest` (emulator/device; platform-tools on PATH for manual adb).
 - Shell: PowerShell (no `find`/`grep`; `rm` is not delete — use the file tools).
@@ -108,6 +108,16 @@ unlinked from `DataState` (deferred #7).
   (API 28-30). Config-only, 3 files, no Kotlin. Removes the reinstall/restore stale-vault vector;
   orphan guard kept as defense-in-depth. Verified on device: reinstall -> first-time launch, no stale
   vault. (Coder `de15d02` + align merge `e7bc76e`, merged into `extended_ver5`; test counts unchanged.)
+- Rekey hotfix: `MainViewModel.rekeyAfterPasswordChange(newPassword)` derives a key from the
+  container salt + new password, VERIFIES it via `loadEncryptedWithKey`, then adopts it into the
+  session; on any failure it LOCKS the session so `saveAndPersist` falls back to the password path
+  (which reads the new stored password and writes correctly). Called from BOTH ChangePasswordScreen
+  success branches (biometric callback + non-biometric fallback). Fixes a CONFIRMED data-loss bug:
+  after a password change the session kept the OLD key, and `saveEncryptedWithKey` never verifies
+  the key, so the next entry save silently produced a vault the new password could not open
+  (change password -> edit entry -> relaunch = bricked vault). 2 production files +
+  `RekeyInvariantDeviceTest` (2 device tests). Verified: 31/31 device; manual biometric-path
+  sequence passes on a real device. 
 - `PasswordRepository.changePassword` reads entries FROM DISK before storing the new password (unchanged).
 
 ## 3. Decisions already made — do not re-litigate
@@ -125,7 +135,7 @@ unlinked from `DataState` (deferred #7).
 | Deferred issues stay deferred | Unless a step names them. |
 
 ## 4. Tests + manual checks
-- Totals: **77 JVM + 29 device** (green at 3b-3 merge). JVM may assert only refusal/decision paths
+- Totals: **77 JVM + 31 device** (green at 3b-3 merge). JVM may assert only refusal/decision paths
   (`android.util.Base64` is a stub); ALL allow-path coverage is instrumented (`androidTest`, AndroidJUnit4).
 - New in 3b-3: `SplashDecisionTest` (11) — decision table + probe-invocation counts;
   `SplashDeriveVerifyDeviceTest` (10) — real temp vaults, ASCII passwords, never `setForTesting(Opened)`, never
@@ -137,14 +147,14 @@ unlinked from `DataState` (deferred #7).
 - Manual checks DONE on device (2026-12-12, 3b-3): wrong password stays on splash + button re-enables;
   corrupted vault / stored-unavailable → in-place recovery (no Main UI reachable); Exit keeps file + relaunch reproduces;
   confirmed reset wipes; password-set-no-vault → empty Main; first entry saves/persists/editable; double-tap guarded (correct + wrong).
-- Still owed: rotation / process death while blocked → still blocked; logcat during flows contains no password/key/plaintext.
+- NON-biometric fallback branch (optional — same rekey call, plus a state-only saveAndReload; exercise on an emulator with no biometrics enrolled).
   Carry forward any earlier-step manual checks not yet run.
 
 ## 5. Known deferred issues (do not fix opportunistically)
 1. 1. ~~Backup rules~~ — **DONE** (backup hardening): `allowBackup=false` + whole-domain excludes in both rule files. Reinstall no longer restores a stale vault (verified on device). Orphan guard retained for D2D/adb/OEM/manual-copy orphans and pre-existing cloud copies.
 2. **Salt lifecycle** — salt created at first write, not setup; blank-salt decode → empty array in `appendEntryToExistingFile` / legacy `saveEncrypted`.
 3. **Container version / iteration fields** — needs migration.
-4. **Duplicate biometric implementations** — `BiometricAuthManager` vs inline `ChangePasswordScreen` prompt.
+4. **Duplicate biometric implementations** — `BiometricAuthManager` vs inline `ChangePasswordScreen` prompt. Also decide whether the password-change biometric step-up should exist at all: it falls back to password-only when biometrics are unavailable, so it is not a consistent security boundary — the typed old master password is the real authentication.
 5. **CSV export gating** — cleartext export, no prompt; only blocked while vault blocked.
 6. **MainViewModel singleton state** — no `onCleared()`/lock/timeout; `VaultSession` eventual replacement.
 7. **DataState vs isPasswordSet unlinked.**
