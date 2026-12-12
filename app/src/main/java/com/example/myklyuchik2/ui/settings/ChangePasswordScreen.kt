@@ -77,6 +77,7 @@ fun ChangePasswordScreen(
 						scope.launch {
 							val success = passwordRepository.changePassword(oldPassword.text, newPassword.text)
 							if (success) {
+								mainViewModel.rekeyAfterPasswordChange(newPassword.text)
 								showSuccess = true
 								error = ""
 							} else {
@@ -230,6 +231,7 @@ fun ChangePasswordScreen(
 							scope.launch {
 								val success = passwordRepository.changePassword(oldPassword.text, newPassword.text)
 								if (success) {
+									mainViewModel.rekeyAfterPasswordChange(newPassword.text)
 									// Get the current entries from MainViewModel
 									val currentEntries = mainViewModel.uiState.value.allEntries
 
