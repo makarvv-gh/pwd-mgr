@@ -249,6 +249,43 @@ class MainViewModel private constructor(
 	}
 
 	/**
+	 * Refreshes the session key after the master password changed on disk.
+	 *
+	 * The vault has already been re-encrypted under [newPassword]; the session must not keep
+	 * the old key, or the next save would write a token the new password cannot open. The new
+	 * key is verified against the container before it is adopted. On ANY failure the session
+	 * is locked (never left stale): saveAndPersist then uses the password path, which reads
+	 * the new stored password and writes correctly.
+	 */
+	suspend fun rekeyAfterPasswordChange(newPassword: String) {
+		withContext(Dispatchers.IO) {
+			if (VaultOpenTracker.isBlocked) {
+				VaultSessionProvider.session.lock(LockReason.INVALIDATED)
+				return@withContext
+			}
+			var key: ByteArray? = null
+			try {
+				val fields = SecureStorage.readContainer(dataPath)
+				if (fields.salt.isBlank()) {
+					// No vault file yet: nothing to rekey. Drop any held key.
+					VaultSessionProvider.session.lock(LockReason.MANUAL)
+					return@withContext
+				}
+				val container = CryptoService.EncryptedContainer(fields.salt, fields.encrypted_data)
+				val derived = CryptoService.deriveKeyForContainer(container, newPassword)
+				key = derived
+				SecureStorage.loadEncryptedWithKey(dataPath, derived)
+				VaultSessionProvider.session.onUnlocked(derived, UnlockMethod.MASTER_PASSWORD)
+				key = null // adopted by the session; must not be zeroized here
+			} catch (e: Exception) {
+				VaultSessionProvider.session.lock(LockReason.INVALIDATED)
+			} finally {
+				key?.fill(0)
+			}
+		}
+	}
+
+	/**
 	 * Persists [entries] AND publishes them into [uiState].
 	 *
 	 * When the session holds a verified key, the write uses it: no password re-fetch and
