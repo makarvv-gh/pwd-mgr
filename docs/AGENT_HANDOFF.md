@@ -1,7 +1,7 @@
 # Agent Handoff — pwd-mgr (Android)
 
 - Repo: `C:\Users\vvmak\AndroidStudioProjects\MyKlyuchik2`, branch `extended_ver5`.
-- State as of 2026-12-12: **Step 3b-3 (splash derive-and-verify) merged** into `extended_ver5`.
+- State as of 2026-12-12: **Step 3b-3 (splash derive-and-verify) + backup hardening merged** into `extended_ver5`.
   Verify CI is green on the merge commit before new work (`git log --oneline -1`).
 - Tests: **77 JVM + 29 device**, green at merge. CI (`.github/workflows/ci.yml`) runs
   `assembleDebug testDebugUnitTest` only (JVM). Device suite runs locally:
@@ -103,6 +103,11 @@ unlinked from `DataState` (deferred #7).
 - Step 3b-3: splash derive-and-verify. 5 files: `SplashAuth.kt` (new), `SplashScreen.kt`, `AppNavHost.kt`,
   `SplashDecisionTest.kt` (new, 11 JVM), `SplashDeriveVerifyDeviceTest.kt` (new, 10 device). Coder commit `784e1a9`
     + a follow-up test-fix commit (corruptedToken byte-capture order), merged into `extended_ver5`.
+- Backup hardening: `android:allowBackup="false"` + whole-domain excludes (`file` and `sharedpref`,
+  `path="."`) in `data_extraction_rules.xml` (cloud-backup AND device-transfer) and `backup_rules.xml`
+  (API 28-30). Config-only, 3 files, no Kotlin. Removes the reinstall/restore stale-vault vector;
+  orphan guard kept as defense-in-depth. Verified on device: reinstall -> first-time launch, no stale
+  vault. (Coder `de15d02` + align merge `e7bc76e`, merged into `extended_ver5`; test counts unchanged.)
 - `PasswordRepository.changePassword` reads entries FROM DISK before storing the new password (unchanged).
 
 ## 3. Decisions already made — do not re-litigate
@@ -136,7 +141,7 @@ unlinked from `DataState` (deferred #7).
   Carry forward any earlier-step manual checks not yet run.
 
 ## 5. Known deferred issues (do not fix opportunistically)
-1. **Backup rules** — `allowBackup=true`, empty rule files; `passwords.enc`/prefs can restore onto a fresh install (orphan source).
+1. 1. ~~Backup rules~~ — **DONE** (backup hardening): `allowBackup=false` + whole-domain excludes in both rule files. Reinstall no longer restores a stale vault (verified on device). Orphan guard retained for D2D/adb/OEM/manual-copy orphans and pre-existing cloud copies.
 2. **Salt lifecycle** — salt created at first write, not setup; blank-salt decode → empty array in `appendEntryToExistingFile` / legacy `saveEncrypted`.
 3. **Container version / iteration fields** — needs migration.
 4. **Duplicate biometric implementations** — `BiometricAuthManager` vs inline `ChangePasswordScreen` prompt.
@@ -158,7 +163,7 @@ Not yet selected. Candidates (each needs its own Phase 0 plan + review):
 - Remove startup double derivation by handing the splash-verified key to the session (touches custody — design carefully).
 - Wire background/timeout locking (`VaultSession` timestamps exist; no timeout yet).
 - Stop reversible master-password storage (large; needs migration + Windows coordination).
-- Deferred hygiene: backup rules, salt-at-setup, biometric reconciliation, CSV export prompt.
+- Deferred hygiene: salt-at-setup, biometric reconciliation, CSV export prompt.
 - CRYPTO_SPEC refresh pass (read-flow / §5 ordering note above).
   Do not start any of these without an explicit step.
 
