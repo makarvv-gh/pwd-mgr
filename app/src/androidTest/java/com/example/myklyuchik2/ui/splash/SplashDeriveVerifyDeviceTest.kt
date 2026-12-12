@@ -75,14 +75,14 @@ class SplashDeriveVerifyDeviceTest {
 		val pathB = newPath("sdv_corrupt_b.enc")
 		writeVault(pathA, password, listOf(entry()))
 		writeVault(pathB, otherPassword, listOf(entry()))
-		val bytesBefore = File(pathA).readBytes()
 		// A WELL-FORMED token made under the wrong key: guaranteed HMAC failure,
 		// not a Base64 parse failure. Pure JSON-string swap, no Base64 in test code.
 		val a = SecureStorage.readContainer(pathA)
 		val b = SecureStorage.readContainer(pathB)
 		File(pathA).writeText("{\"salt\":\"${a.salt}\",\"encrypted_data\":\"${b.encrypted_data}\"}")
+		val bytesBefore = File(pathA).readBytes()
 		assertEquals(SplashResult.VaultUnopenable, deriveAndVerify(password, password, pathA))
-		assertArrayEquals(File(pathA).readBytes(), bytesBefore)
+		assertArrayEquals(bytesBefore, File(pathA).readBytes())
 		assertEquals(VaultOpenState.NotOpened, VaultOpenTracker.state)
 	}
 
