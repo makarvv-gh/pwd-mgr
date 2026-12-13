@@ -17,6 +17,7 @@ import com.example.myklyuchik2.data.storage.VaultWriteGuard
 import com.example.myklyuchik2.data.storage.VaultOpenTracker
 import com.example.myklyuchik2.R
 import com.example.myklyuchik2.data.encryption.CryptoService
+import com.example.myklyuchik2.session.LoadGate
 import com.example.myklyuchik2.session.LockReason
 import com.example.myklyuchik2.session.UnlockMethod
 import com.example.myklyuchik2.session.VaultState
@@ -86,6 +87,12 @@ class MainViewModel private constructor(
 	}
 
 	fun loadEntries() {
+		if (!LoadGate.mayAttemptLoad(
+				VaultSessionProvider.session.state.value,
+				VaultSessionProvider.session.lastLockReason,
+				File(dataPath).exists()
+			)
+		) return
 		viewModelScope.launch {
 			_uiState.update { it.copy(isLoading = true) }
 			val dataFile = File(dataPath)
