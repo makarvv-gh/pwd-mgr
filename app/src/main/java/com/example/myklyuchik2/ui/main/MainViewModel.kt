@@ -34,6 +34,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 
+/** Internal signal: the session locked while a load was in flight. Never a vault-open failure. */
+private class SessionLockedException : Exception("The session locked during the load")
 
 // ==================== ViewModel ====================
 class MainViewModel private constructor(
@@ -101,6 +103,37 @@ class MainViewModel private constructor(
 				// list is the legitimate "no data" answer, not a decryption error.
 				setVaultOpenState(VaultOpenState.NotOpened)
 				publishEntries(emptyList())
+				return@launch
+			}
+
+			// Session-key path: while the session holds a verified key, open with it — no stored
+			// password fetch and no PBKDF2. A lock racing this read is NOT a vault-open failure.
+			val sessionState = VaultSessionProvider.session.state.value
+			if (sessionState is VaultState.Unlocked) {
+				try {
+					val entries = withContext(Dispatchers.IO) {
+						try {
+							sessionState.key.withKey { k -> SecureStorage.loadEncryptedWithKey(dataPath, k) }
+						} catch (e: IllegalStateException) {
+							if (sessionState.key.isClosed) throw SessionLockedException() else throw e
+						}
+					}
+					// A lock may have landed during the read. Only publish if we still hold the SAME
+					// Unlocked instance: otherwise the lock already demoted the tracker and cleared
+					// the lists, and re-opening here would allow writes with no key held.
+					if (VaultSessionProvider.session.state.value === sessionState) {
+						setVaultOpenState(VaultOpenState.Opened)
+						publishEntries(entries)
+					} else {
+						_uiState.update { it.copy(isLoading = false) }
+					}
+				} catch (e: SessionLockedException) {
+					// Locked mid-read: stay locked, publish nothing, never a recovery screen.
+					_uiState.update { it.copy(isLoading = false) }
+				} catch (e: Exception) {
+					blockVault(VaultBlockReason.OPEN_FAILED)
+					VaultSessionProvider.session.lock(LockReason.INVALIDATED)
+				}
 				return@launch
 			}
 
@@ -290,6 +323,26 @@ class MainViewModel private constructor(
 				key?.fill(0)
 			}
 		}
+	}
+
+	/**
+	 * Sole unlock entry point. [key] must ALREADY have been verified against the vault container
+	 * by the caller (the splash probe). Total ownership: this call either ADOPTS [key] into the
+	 * session or ZEROIZES it — never both, never neither. There is no suspension point between
+	 * entry and disposition, so a concurrent lock cannot strand the array.
+	 *
+	 * Refuses (and zeroizes [key]) while the vault is Blocked: re-authentication never bypasses
+	 * the recovery screen. Returns true when the key was adopted. Performs no I/O.
+	 */
+	fun unlockWithKey(key: ByteArray, method: UnlockMethod): Boolean {
+		if (VaultOpenTracker.isBlocked) {
+			key.fill(0)
+			return false
+		}
+		VaultSessionProvider.session.onUnlocked(key, method)
+		setVaultOpenState(VaultOpenState.Opened)
+		_uiState.update { it.copy(error = null) }
+		return true
 	}
 
 	/**
