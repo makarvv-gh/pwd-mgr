@@ -1,9 +1,9 @@
 # Agent Handoff — pwd-mgr (Android)
 
 - Repo: `C:\Users\vvmak\AndroidStudioProjects\MyKlyuchik2`, branch `extended_ver5`.
-- State as of 2026-12-12: **Step 3b-3 + backup hardening + rekey hotfix merged** into `extended_ver5`.
-  Verify CI is green on the merge commit before new work (`git log --oneline -1`).
-- Tests: **77 JVM + 31 device**, green at merge. CI (`.github/workflows/ci.yml`) runs
+- - State as of 2026-12-13: Step 3b-3 + backup hardening + rekey hotfix + session policy commits 1-2
+    merged into `extended_ver5`. Verify CI is green on the tip before new work (`git log --oneline -1`).
+- Tests: **83 JVM + 35 device**, green at merge. CI (`.github/workflows/ci.yml`) runs
   `assembleDebug testDebugUnitTest` only (JVM). Device suite runs locally:
   `.\gradlew.bat :app:connectedDebugAndroidTest` (emulator/device; platform-tools on PATH for manual adb).
 - Shell: PowerShell (no `find`/`grep`; `rm` is not delete — use the file tools).
@@ -116,7 +116,7 @@ unlinked from `DataState` (deferred #7).
   after a password change the session kept the OLD key, and `saveEncryptedWithKey` never verifies
   the key, so the next entry save silently produced a vault the new password could not open
   (change password -> edit entry -> relaunch = bricked vault). 2 production files +
-  `RekeyInvariantDeviceTest` (2 device tests). Verified: 31/31 device; manual biometric-path
+  `RekeyInvariantDeviceTest` (2 device tests). Verified: 35/35 device; manual biometric-path
   sequence passes on a real device. 
 - `PasswordRepository.changePassword` reads entries FROM DISK before storing the new password (unchanged).
 
@@ -135,7 +135,7 @@ unlinked from `DataState` (deferred #7).
 | Deferred issues stay deferred | Unless a step names them. |
 
 ## 4. Tests + manual checks
-- Totals: **77 JVM + 31 device** (green at 3b-3 merge). JVM may assert only refusal/decision paths
+- Totals: **77 JVM + 35 device** (green at 3b-3 merge). JVM may assert only refusal/decision paths
   (`android.util.Base64` is a stub); ALL allow-path coverage is instrumented (`androidTest`, AndroidJUnit4).
 - New in 3b-3: `SplashDecisionTest` (11) — decision table + probe-invocation counts;
   `SplashDeriveVerifyDeviceTest` (10) — real temp vaults, ASCII passwords, never `setForTesting(Opened)`, never
@@ -168,14 +168,9 @@ Also noted:
   unchanged. Refresh in a dedicated spec pass.
 - Startup double derivation (splash probe + loadEntries) — accepted in 3b-3; optimize later.
 
-## 6. Next task — TBD (human chooses)
-Not yet selected. Candidates (each needs its own Phase 0 plan + review):
-- Remove startup double derivation by handing the splash-verified key to the session (touches custody — design carefully).
-- Wire background/timeout locking (`VaultSession` timestamps exist; no timeout yet).
-- Stop reversible master-password storage (large; needs migration + Windows coordination).
-- Deferred hygiene: salt-at-setup, biometric reconciliation, CSV export prompt.
-- CRYPTO_SPEC refresh pass (read-flow / §5 ordering note above).
-  Do not start any of these without an explicit step.
+## 6. Next task
+Session policy **commit 3** (splash key handoff), then **commit 4** (lock + triggers). See §8 for
+the fixed decisions and the requirements carried forward. Do not start unrelated work.
 
 ## 7. Working agreements
 - Verify claims against CODE before citing; docs may predate recent steps.
@@ -188,3 +183,70 @@ Not yet selected. Candidates (each needs its own Phase 0 plan + review):
   publishing; merge only when CI green on the right commit. Git: network via IDE, local via terminal; Update Project before local work.
 - Verify: `.\gradlew.bat :app:testDebugUnitTest` and `:app:assembleDebug` (JVM gate); `:app:connectedDebugAndroidTest` for device.
 - Finish every task with: files changed, tests added/run, deviations, manual verification still owed.
+
+## 8. Session policy — in progress (commits 1-2 landed)
+
+### Landed
+- Commit 1 (`b0a5277`): `session/LoadGate.kt` — pure, no Android, no I/O:
+  `mayAttemptLoad(state, lastLockReason, vaultFileExists) =
+   state is Unlocked || lastLockReason == PROCESS_START || !vaultFileExists`.
+  Wired as the FIRST statement of `loadEntries()`, BEFORE `viewModelScope.launch`, so a refusal
+  is silent: no isLoading, no event, no tracker write. `LoadGateTest` = 6 JVM tests.
+- Commit 2 (`6a4bed6`): session-key load path + sole unlock entry point.
+  `loadEntries()` order is now: gate -> launch -> isLoading -> absent-file early return ->
+  SESSION-KEY BRANCH (when Unlocked) -> unchanged stored-password path.
+  Session-key branch rules: `IllegalStateException` converts to the file-private
+  `SessionLockedException` ONLY when `key.isClosed` (otherwise rethrown, so real errors still
+  fail closed); the `=== sessionState` identity re-check guards BOTH `setVaultOpenState(Opened)`
+  AND `publishEntries`; isLoading is cleared on every non-publishing exit; genuine open failures
+  still map to `blockVault(OPEN_FAILED)`.
+  `fun unlockWithKey(key, method): Boolean` — Blocked -> zeroize + false; otherwise
+  `session.onUnlocked` then `setVaultOpenState(Opened)` then clear error. No I/O, no suspension.
+  CURRENTLY UNUSED: commit 3 wires it. `SessionKeyLoadDeviceTest` = 4 device tests.
+- This SUPERSEDES the §1.6 claim that `loadEntries` is the only `session.onUnlocked` caller:
+  `unlockWithKey` and `rekeyAfterPasswordChange` also call it.
+
+### Fixed decisions (do not re-litigate)
+- v1 locks on ACTION_SCREEN_OFF ONLY, IMMEDIATELY. Background-only locking and any grace period
+  are deferred. No grace constant, no timestamp math.
+- Reuse `VaultOpenState.NotOpened` + session Locked as "needs re-auth"; write-guard truth table
+  unchanged. Reuse the existing splash route; no new route, no new strings.
+- Lock -> navigation via an OBSERVED EVENT (Channel) collected in AppNavHost. Never store a
+  NavController or nav lambda on the process-wide singleton ViewModel.
+- Total key ownership: every key array is ADOPTED by `session.onUnlocked` or ZEROIZED — never
+  both, never neither. `withKey` passes the LIVE array; `close()` zeroizes it.
+- `classifySplash` row order and probe counts (0 rows 1-3, exactly 1 rows 4-5) preserved; the 11
+  `SplashDecisionTest` cases keep their meaning.
+
+### Remaining work
+- Commit 3: splash handoff. `SplashOutcome` with a PLAIN class `Unlocked(key)` (secret-free
+  toString, no key-derived equality — never a data class). Adopt-or-zeroize contract; splash
+  hands over ONLY the key (entries come from `loadEntries` via the session key).
+- Commit 4 MUST include all of: `lockVaultForScreenOff` (reuse `LockReason.BACKGROUND_TIMEOUT`,
+  KDoc the naming caveat); Blocked-precedence guard in `setVaultOpenState` (must not break
+  `confirmVaultReset`'s direct `VaultOpenTracker.reset()`); `Channel<LockReason>` + AppNavHost
+  collection navigating with `popUpTo(Screen.Main.route){inclusive=true}`; MainActivity receiver
+  registered in onCreate / unregistered in onDestroy (NOT onResume/onPause, and never lock in
+  onDestroy — rotation); D8 `getDecryptedPassword` refusal when session Locked AND file exists;
+  and the PUBLISH-RACE guard — `publishEntries` joins, so re-check session identity AFTER
+  publishing and clear if a lock landed meanwhile.
+
+### Known limitations (recorded, not fixed)
+- After `finishAffinity` the receiver is unregistered while the process may survive, so the key
+  can linger until relaunch or process death.
+- Background-only lock, foreground inactivity timer, configurable timeout UI, and
+  `UnlockMethod.CONVENIENCE` are all deferred.
+
+### Manual checks done on device (2026-12-13, commit 2)
+Install -> first-launch splash; CSV import -> exit -> relaunch -> edit; new entry -> exit ->
+relaunch -> edit; change password -> exit -> relaunch -> edit; corrupt vault via run-as ->
+recovery -> Exit -> recovery again -> Reset -> first-launch splash. All passed.
+
+### Process lessons
+- **"Publish to GitHub" must be clicked in Coder.** Text in its reply is NOT a push. A grayed-out
+  button is correct for Phase 0 (no files changed) but means unpublished work otherwise.
+- One phase per chat; long Coder chats degrade into invented APIs and call sites.
+- CI runs JVM only. It never compiles androidTest — always run
+  `.\gradlew.bat :app:connectedDebugAndroidTest` locally before pushing.
+- CI "could not resolve plugin artifact" with unchanged build config is transient: RE-RUN the
+  job. Never edit the plugin version to chase it.
