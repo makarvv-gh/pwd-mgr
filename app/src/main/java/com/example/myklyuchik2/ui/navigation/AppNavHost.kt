@@ -34,6 +34,7 @@ import com.example.myklyuchik2.ui.splash.ErrorScreen
 import com.example.myklyuchik2.ui.splash.FirstTimeSetupScreen
 import com.example.myklyuchik2.ui.splash.SecureLockRequiredScreen
 import com.example.myklyuchik2.ui.splash.SplashScreen
+import com.example.myklyuchik2.session.UnlockMethod
 import com.example.myklyuchik2.utils.Constants
 
 sealed class Screen(val route: String) {
@@ -134,14 +135,18 @@ fun AppNavHost(
 	) {
 		composable(Screen.Splash.route) {
 			SplashScreen(
-				onAuthenticated = { navController.navigate(Screen.Main.route) {
-					popUpTo(Screen.Splash.route) { inclusive = true }
-				} },
+				onAuthenticated = { key ->
+					// A non-null key is VERIFIED: hand it to the sole unlock entry point, which
+					// adopts it or zeroizes it. A false return means the vault is Blocked and the
+					// key was already zeroized; Main then shows the recovery host.
+					if (key != null) {
+						mainViewModel.unlockWithKey(key, UnlockMethod.MASTER_PASSWORD)
+					}
+					navController.navigate(Screen.Main.route) {
+						popUpTo(Screen.Splash.route) { inclusive = true }
+					}
+				},
 				onVaultUnopenable = {
-					// The typed password matched, but the vault itself cannot be opened:
-					// block through the ViewModel (the sole open-state writer) and let
-					// MainScreen's in-place recovery host take over. Never a bare
-					// "wrong password" here.
 					mainViewModel.markVaultBlocked(VaultBlockReason.OPEN_FAILED)
 					navController.navigate(Screen.Main.route) {
 						popUpTo(Screen.Splash.route) { inclusive = true }

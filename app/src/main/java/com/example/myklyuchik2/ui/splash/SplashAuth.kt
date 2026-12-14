@@ -7,9 +7,8 @@ import java.io.File
 /**
  * Outcome of the splash derive-and-verify gate (Step 3b-3).
  *
- * [Success] and [NoVault] both lead to the Main screen (an existing vault that opened,
- * or a legitimately empty one). [WrongPassword] keeps the user on the splash screen.
- * [VaultUnopenable] must route to the blocking recovery screen, never to a bare
+ * [Success] and [NoVault] both lead to the Main screen. [WrongPassword] keeps the user on the
+ * splash screen. [VaultUnopenable] must route to the blocking recovery screen, never to a bare
  * "wrong password" error.
  */
 sealed interface SplashResult {
@@ -20,18 +19,33 @@ sealed interface SplashResult {
 }
 
 /**
+ * Splash result carrying the verified key (session policy commit 3).
+ *
+ * [Unlocked] is deliberately a PLAIN class: a data class would generate equals/hashCode/toString
+ * over the key bytes. Ownership TRANSFERS to the caller: the key must be adopted by
+ * MainViewModel.unlockWithKey or zeroized — never both, never neither.
+ */
+sealed interface SplashOutcome {
+	data object WrongPassword : SplashOutcome
+	data object VaultUnopenable : SplashOutcome
+	data object NoVault : SplashOutcome
+
+	class Unlocked(val key: ByteArray) : SplashOutcome {
+		override fun toString(): String = "Unlocked(keyRedacted)"
+	}
+}
+
+/**
  * Pure decision table for the splash gate. No Android types, no I/O: JVM-testable.
  *
  * Row order is deliberate and must not be reordered:
- * 1. stored password unavailable -> VaultUnopenable (the recovery screen's confirmed
- *    reset is the only escape hatch; a dead-end "wrong password" would be wrong here).
+ * 1. stored password unavailable -> VaultUnopenable.
  * 2. blank typed password, or a constant-time mismatch -> WrongPassword.
  * 3. password matches but no vault file exists -> NoVault (empty Main, never Blocked).
  * 4. password matches and the vault probe opens the file -> Success.
  * 5. password matches but the probe fails for ANY reason -> VaultUnopenable.
  *
- * [probeVault] is invoked only in rows 4-5, exactly once. It must return false on any
- * failure and must never throw into this function.
+ * The probe is invoked only in rows 4-5, exactly once.
  */
 internal fun classifySplash(
 	typed: String,
@@ -47,38 +61,62 @@ internal fun classifySplash(
 }
 
 /**
- * Derive-and-verify gate for the splash screen. BLOCKING: the caller must already be on
- * Dispatchers.IO (the two PBKDF2 runs are expensive).
- *
- * Takes [stored] as a parameter (no Context) so tests never touch the real password
- * store. This function only READS the vault file: it never writes the file, never
- * touches VaultOpenTracker or UiState, and never hands the key to the session — key
- * custody and open-state remain exclusively in MainViewModel.loadEntries. The temporary
- * key derived here is zeroized before returning.
+ * Wrapper that leaves [classifySplash] untouched while carrying the verified key out of row 4.
+ * The probe returns the derived key on success, or null on any failure (zeroized there).
  */
-fun deriveAndVerify(typed: String, stored: String?, vaultPath: String): SplashResult {
-	val vaultExists = File(vaultPath).exists()
-	return classifySplash(typed, stored, vaultExists) { probeVault(typed, vaultPath) }
+internal fun classifySplashOutcome(
+	typed: String,
+	stored: String?,
+	vaultExists: Boolean,
+	probeVault: () -> ByteArray?
+): SplashOutcome {
+	var captured: ByteArray? = null
+	val result = classifySplash(typed, stored, vaultExists) {
+		val k = probeVault()
+		if (k == null) false else { captured = k; true }
+	}
+	val key = captured
+	if (result == SplashResult.Success && key != null) {
+		return SplashOutcome.Unlocked(key)
+	}
+	// No other outcome may leave a live key behind.
+	key?.fill(0)
+	return when (result) {
+		SplashResult.NoVault -> SplashOutcome.NoVault
+		SplashResult.WrongPassword -> SplashOutcome.WrongPassword
+		else -> SplashOutcome.VaultUnopenable
+	}
 }
 
 /**
- * Attempts to open the vault with a key derived from the TYPED password. Returns false
- * on any failure, silently (no logging of causes). The derived key is zeroized in all
- * cases; the session never owns it.
+ * Derive-and-verify gate. BLOCKING: the caller must already be on Dispatchers.IO.
+ * On success the returned [SplashOutcome.Unlocked] owns a live key that the caller MUST adopt
+ * or zeroize. This function never writes the vault, the tracker or UiState.
  */
-private fun probeVault(typed: String, vaultPath: String): Boolean {
+fun deriveAndVerify(typed: String, stored: String?, vaultPath: String): SplashOutcome {
+	val vaultExists = File(vaultPath).exists()
+	return classifySplashOutcome(typed, stored, vaultExists) { probeVault(typed, vaultPath) }
+}
+
+/**
+ * Derives from the TYPED password and verifies by opening the vault. On success the array is
+ * handed to the caller and NOT zeroized here; on any failure it is zeroized here and null returned.
+ */
+private fun probeVault(typed: String, vaultPath: String): ByteArray? {
 	var key: ByteArray? = null
+	var handedOver = false
 	return try {
 		val fields = SecureStorage.readContainer(vaultPath)
 		val container = CryptoService.EncryptedContainer(fields.salt, fields.encrypted_data)
 		val derived = CryptoService.deriveKeyForContainer(container, typed)
 		key = derived
 		SecureStorage.loadEncryptedWithKey(vaultPath, derived)
-		true
+		handedOver = true
+		derived
 	} catch (e: Exception) {
-		false
+		null
 	} finally {
-		key?.fill(0)
+		if (!handedOver) key?.fill(0)
 	}
 }
 

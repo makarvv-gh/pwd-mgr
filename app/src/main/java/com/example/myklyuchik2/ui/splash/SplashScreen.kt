@@ -31,7 +31,7 @@ import androidx.compose.ui.platform.LocalLifecycleOwner
 
 @Composable
 fun SplashScreen(
-	onAuthenticated: () -> Unit,
+	onAuthenticated: (ByteArray?) -> Unit,
 	onVaultUnopenable: () -> Unit,
 	modifier: Modifier = Modifier
 ) {
@@ -114,29 +114,43 @@ fun SplashScreen(
 		}
 	}
 }
+
 private fun launchAndAuthenticate(
 	password: String,
 	coroutineScope: CoroutineScope,
 	context: android.content.Context,
-	onAuthenticated: () -> Unit,
+	onAuthenticated: (ByteArray?) -> Unit,
 	onVaultUnopenable: () -> Unit,
 	setIsError: (Boolean) -> Unit,
 	setIsChecking: (Boolean) -> Unit
 ) {
 	coroutineScope.launch {
 		setIsChecking(true)
-		val result = withContext(Dispatchers.IO) {
-			val stored = runCatching {
-				SecurePasswordStorage.getInstance(context).decryptPassword()
-			}.getOrNull()
-			val vaultPath = File(context.filesDir, "passwords.enc").absolutePath
-			deriveAndVerify(password, stored, vaultPath)
-		}
-		setIsChecking(false)
-		when (result) {
-			SplashResult.Success, SplashResult.NoVault -> onAuthenticated()
-			SplashResult.WrongPassword -> setIsError(true)
-			SplashResult.VaultUnopenable -> onVaultUnopenable()
+		// Captured INSIDE the IO block so a cancellation on resume still leaves the key reachable
+		// for zeroization in the finally below.
+		var pendingKey: ByteArray? = null
+		try {
+			val outcome = withContext(Dispatchers.IO) {
+				val stored = runCatching {
+					SecurePasswordStorage.getInstance(context).decryptPassword()
+				}.getOrNull()
+				val vaultPath = File(context.filesDir, "passwords.enc").absolutePath
+				val result = deriveAndVerify(password, stored, vaultPath)
+				if (result is SplashOutcome.Unlocked) pendingKey = result.key
+				result
+			}
+			setIsChecking(false)
+			when (outcome) {
+				is SplashOutcome.Unlocked -> {
+					pendingKey = null // ownership passes to the host, which adopts or zeroizes it
+					onAuthenticated(outcome.key)
+				}
+				SplashOutcome.NoVault -> onAuthenticated(null)
+				SplashOutcome.WrongPassword -> setIsError(true)
+				SplashOutcome.VaultUnopenable -> onVaultUnopenable()
+			}
+		} finally {
+			pendingKey?.fill(0)
 		}
 	}
 }

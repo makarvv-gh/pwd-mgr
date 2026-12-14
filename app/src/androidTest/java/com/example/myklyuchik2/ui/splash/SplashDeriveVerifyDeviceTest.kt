@@ -9,20 +9,23 @@ import com.example.myklyuchik2.data.storage.VaultOpenTracker
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
 
 /**
- * Device tests for the splash derive-and-verify gate (Step 3b-3) against REAL vault
- * files written by SecureStorage.saveEncryptedWithSalt.
+ * Device tests for the splash derive-and-verify gate against REAL vault files written by
+ * SecureStorage.saveEncryptedWithSalt.
  *
- * Deliberate difference from VaultKeyWriteDeviceTest: this class never calls
- * setForTesting(Opened) and never references VaultSessionProvider. The write guard
- * allows a fresh write under NotOpened because the file is ABSENT (VaultWriteGuard:
- * NotOpened -> !vaultFileExists), so the tracker stays NotOpened throughout — which is
- * what makes the "tracker unchanged" assertions meaningful.
+ * Commit 3: deriveAndVerify now returns SplashOutcome, and a success carries a LIVE key that the
+ * caller owns — every test that receives one zeroizes it before finishing.
+ *
+ * This class never calls setForTesting(Opened) and never references VaultSessionProvider. The
+ * write guard allows a fresh write under NotOpened because the file is ABSENT, so the tracker
+ * stays NotOpened throughout — which is what makes the "tracker unchanged" assertions meaningful.
  */
 @RunWith(AndroidJUnit4::class)
 class SplashDeriveVerifyDeviceTest {
@@ -56,7 +59,9 @@ class SplashDeriveVerifyDeviceTest {
 		val path = newPath("sdv_success.enc")
 		writeVault(path, password, listOf(entry()))
 		val bytesBefore = File(path).readBytes()
-		assertEquals(SplashResult.Success, deriveAndVerify(password, password, path))
+		val outcome = deriveAndVerify(password, password, path)
+		assertTrue(outcome is SplashOutcome.Unlocked)
+		(outcome as SplashOutcome.Unlocked).key.fill(0)
 		assertArrayEquals(bytesBefore, File(path).readBytes())
 		assertEquals(VaultOpenState.NotOpened, VaultOpenTracker.state)
 	}
@@ -65,7 +70,7 @@ class SplashDeriveVerifyDeviceTest {
 		val path = newPath("sdv_wrongpw.enc")
 		writeVault(path, password, listOf(entry()))
 		val bytesBefore = File(path).readBytes()
-		assertEquals(SplashResult.WrongPassword, deriveAndVerify(otherPassword, password, path))
+		assertEquals(SplashOutcome.WrongPassword, deriveAndVerify(otherPassword, password, path))
 		assertArrayEquals(bytesBefore, File(path).readBytes())
 		assertEquals(VaultOpenState.NotOpened, VaultOpenTracker.state)
 	}
@@ -81,7 +86,7 @@ class SplashDeriveVerifyDeviceTest {
 		val b = SecureStorage.readContainer(pathB)
 		File(pathA).writeText("{\"salt\":\"${a.salt}\",\"encrypted_data\":\"${b.encrypted_data}\"}")
 		val bytesBefore = File(pathA).readBytes()
-		assertEquals(SplashResult.VaultUnopenable, deriveAndVerify(password, password, pathA))
+		assertEquals(SplashOutcome.VaultUnopenable, deriveAndVerify(password, password, pathA))
 		assertArrayEquals(bytesBefore, File(pathA).readBytes())
 		assertEquals(VaultOpenState.NotOpened, VaultOpenTracker.state)
 	}
@@ -89,27 +94,27 @@ class SplashDeriveVerifyDeviceTest {
 	@Test fun malformed_blankFile() {
 		val path = newPath("sdv_blank.enc")
 		File(path).writeText("")
-		assertEquals(SplashResult.VaultUnopenable, deriveAndVerify(password, password, path))
+		assertEquals(SplashOutcome.VaultUnopenable, deriveAndVerify(password, password, path))
 		assertEquals(VaultOpenState.NotOpened, VaultOpenTracker.state)
 	}
 
 	@Test fun malformed_brokenJson() {
 		val path = newPath("sdv_broken.enc")
 		File(path).writeText("not json at all")
-		assertEquals(SplashResult.VaultUnopenable, deriveAndVerify(password, password, path))
+		assertEquals(SplashOutcome.VaultUnopenable, deriveAndVerify(password, password, path))
 		assertEquals(VaultOpenState.NotOpened, VaultOpenTracker.state)
 	}
 
 	@Test fun malformed_blankFields() {
 		val path = newPath("sdv_blankfields.enc")
 		File(path).writeText("{\"salt\":\"\",\"encrypted_data\":\"\"}")
-		assertEquals(SplashResult.VaultUnopenable, deriveAndVerify(password, password, path))
+		assertEquals(SplashOutcome.VaultUnopenable, deriveAndVerify(password, password, path))
 		assertEquals(VaultOpenState.NotOpened, VaultOpenTracker.state)
 	}
 
 	@Test fun absentFile() {
 		val path = newPath("sdv_absent.enc")
-		assertEquals(SplashResult.NoVault, deriveAndVerify(password, password, path))
+		assertEquals(SplashOutcome.NoVault, deriveAndVerify(password, password, path))
 		assertEquals(VaultOpenState.NotOpened, VaultOpenTracker.state)
 	}
 
@@ -117,21 +122,36 @@ class SplashDeriveVerifyDeviceTest {
 		val path = newPath("sdv_nullstored_file.enc")
 		writeVault(path, password, listOf(entry()))
 		val bytesBefore = File(path).readBytes()
-		assertEquals(SplashResult.VaultUnopenable, deriveAndVerify(password, null, path))
+		assertEquals(SplashOutcome.VaultUnopenable, deriveAndVerify(password, null, path))
 		assertArrayEquals(bytesBefore, File(path).readBytes())
 		assertEquals(VaultOpenState.NotOpened, VaultOpenTracker.state)
 	}
 
 	@Test fun storedNull_noFile() {
 		val path = newPath("sdv_nullstored_nofile.enc")
-		assertEquals(SplashResult.VaultUnopenable, deriveAndVerify(password, null, path))
+		assertEquals(SplashOutcome.VaultUnopenable, deriveAndVerify(password, null, path))
 		assertEquals(VaultOpenState.NotOpened, VaultOpenTracker.state)
 	}
 
 	@Test fun legitimatelyEmptyVault() {
 		val path = newPath("sdv_emptyvault.enc")
 		writeVault(path, password, emptyList())
-		assertEquals(SplashResult.Success, deriveAndVerify(password, password, path))
+		val outcome = deriveAndVerify(password, password, path)
+		assertTrue(outcome is SplashOutcome.Unlocked)
+		(outcome as SplashOutcome.Unlocked).key.fill(0)
+		assertEquals(VaultOpenState.NotOpened, VaultOpenTracker.state)
+	}
+
+	@Test fun unlockedKeyIsLiveAndOpensVault() {
+		val path = newPath("sdv_livekey.enc")
+		val originals = listOf(entry())
+		writeVault(path, password, originals)
+		val outcome = deriveAndVerify(password, password, path)
+		assertTrue(outcome is SplashOutcome.Unlocked)
+		val key = (outcome as SplashOutcome.Unlocked).key
+		assertFalse(key.all { it == 0.toByte() })
+		assertEquals(originals, SecureStorage.loadEncryptedWithKey(path, key))
+		key.fill(0)
 		assertEquals(VaultOpenState.NotOpened, VaultOpenTracker.state)
 	}
 }
