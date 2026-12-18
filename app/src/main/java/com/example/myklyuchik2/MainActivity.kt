@@ -1,6 +1,9 @@
 package com.example.myklyuchik2
 
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
@@ -16,6 +19,7 @@ import com.example.myklyuchik2.ui.csvexport.CsvPendingExport
 import com.example.myklyuchik2.ui.csvimport.CsvPendingImport
 import com.example.myklyuchik2.ui.navigation.AppNavHost
 import com.example.myklyuchik2.ui.navigation.LaunchDestination
+import com.example.myklyuchik2.ui.main.MainViewModel
 import com.example.myklyuchik2.ui.theme.MyKlyuchikTheme
 import com.example.myklyuchik2.utils.AppInitializer
 import com.example.myklyuchik2.utils.Constants
@@ -23,6 +27,14 @@ import com.example.myklyuchik2.utils.SecureLockChecker
 
 class MainActivity : FragmentActivity() {
 	private var backPressCount = 0
+	private var screenOffRegistered = false
+	private val screenOffReceiver = object : BroadcastReceiver() {
+		override fun onReceive(context: Context, intent: Intent) {
+			// Main thread, no I/O: pure in-memory state mutation.
+			MainViewModel.getInstance(applicationContext, applicationContext.assets)
+				.lockVaultForScreenOff()
+		}
+	}
 
 	override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
 		if (requestCode == Constants.CSV_IMPORT_REQUEST_CODE) {
@@ -38,6 +50,13 @@ class MainActivity : FragmentActivity() {
 	}
 	override fun onCreate(savedInstanceState: Bundle?) {
 		super.onCreate(savedInstanceState)
+
+		// ACTION_SCREEN_OFF is a protected system broadcast, so the plain two-arg registration is
+		// exempt from the API 33 export-flag requirement. Registered for the whole Activity lifetime
+		// so a screen-off while backgrounded still locks; onResume/onPause would unregister too early.
+		registerReceiver(screenOffReceiver, IntentFilter(Intent.ACTION_SCREEN_OFF))
+		screenOffRegistered = true
+
 		// Handle back press using the correct OnBackPressedDispatcher API
 		val callback = object : OnBackPressedCallback(true) {
 			override fun handleOnBackPressed() {
@@ -104,5 +123,13 @@ class MainActivity : FragmentActivity() {
 		// (or saved/imported the first entry). Creating it at launch time would make
 		// an abandoned first-time setup look like an initialized app and leave stale
 		// biometric-key aliases behind.
+	}
+
+	override fun onDestroy() {
+		if (screenOffRegistered) {
+			unregisterReceiver(screenOffReceiver)
+			screenOffRegistered = false
+		}
+		super.onDestroy()
 	}
 }

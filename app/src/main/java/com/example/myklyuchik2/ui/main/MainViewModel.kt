@@ -71,6 +71,11 @@ class MainViewModel private constructor(
 	private val _events = kotlinx.coroutines.channels.Channel<UiEvent>()
 	val events = _events.receiveAsFlow()
 
+	private val _lockEvents = kotlinx.coroutines.channels.Channel<LockReason>(
+		kotlinx.coroutines.channels.Channel.BUFFERED
+	)
+	val lockEvents = _lockEvents.receiveAsFlow()
+
 	private val dataPath: String by lazy {
 		File(context.filesDir, "passwords.enc").absolutePath
 	}
@@ -121,12 +126,7 @@ class MainViewModel private constructor(
 					// A lock may have landed during the read. Only publish if we still hold the SAME
 					// Unlocked instance: otherwise the lock already demoted the tracker and cleared
 					// the lists, and re-opening here would allow writes with no key held.
-					if (VaultSessionProvider.session.state.value === sessionState) {
-						setVaultOpenState(VaultOpenState.Opened)
-						publishEntries(entries)
-					} else {
-						_uiState.update { it.copy(isLoading = false) }
-					}
+					publishIfStillCurrent(entries, sessionState)
 				} catch (e: SessionLockedException) {
 					// Locked mid-read: stay locked, publish nothing, never a recovery screen.
 					_uiState.update { it.copy(isLoading = false) }
@@ -167,8 +167,12 @@ class MainViewModel private constructor(
 				// The token HMAC verified against this key, so the vault is genuinely open:
 				// publish Unlocked BEFORE marking Opened, mirroring "opened => key held".
 				VaultSessionProvider.session.onUnlocked(combinedKey, UnlockMethod.MASTER_PASSWORD)
-				setVaultOpenState(VaultOpenState.Opened)
-				publishEntries(entries)
+				val adopted = VaultSessionProvider.session.state.value
+				if (adopted is VaultState.Unlocked) {
+					publishIfStillCurrent(entries, adopted)
+				} else {
+					_uiState.update { it.copy(isLoading = false) }
+				}
 			} catch (e: VaultOpenException) {
 				blockVault(VaultBlockReason.OPEN_FAILED)
 				VaultSessionProvider.session.lock(LockReason.INVALIDATED)
@@ -182,12 +186,15 @@ class MainViewModel private constructor(
 
 	/** Single writer: tracker is the source of truth; UiState.vaultOpen is a projection. */
 	private fun setVaultOpenState(state: VaultOpenState) {
-		when (state) {
-			VaultOpenState.NotOpened -> VaultOpenTracker.markNotOpened()
-			VaultOpenState.Opened -> VaultOpenTracker.markOpened()
-			is VaultOpenState.Blocked -> VaultOpenTracker.markBlocked(state.reason)
+		val next = LoadGate.nextOpenState(VaultOpenTracker.state, state)
+		if (next == state) {
+			when (state) {
+				VaultOpenState.NotOpened -> VaultOpenTracker.markNotOpened()
+				VaultOpenState.Opened -> VaultOpenTracker.markOpened()
+				is VaultOpenState.Blocked -> VaultOpenTracker.markBlocked(state.reason)
+			}
 		}
-		_uiState.update { it.copy(vaultOpen = state) }
+		_uiState.update { it.copy(vaultOpen = VaultOpenTracker.state) }
 	}
 	/**
 	 * Blocks every vault operation after an existing vault could not be opened. No
@@ -346,6 +353,33 @@ class MainViewModel private constructor(
 	}
 
 	/**
+	 * Screen-off hook (session policy v1). Main thread; no I/O and no coroutine.
+	 *
+	 * Reuses [LockReason.BACKGROUND_TIMEOUT] even though v1 triggers it from screen-off, not a
+	 * background timeout: the enum value is kept so LockReason and its existing tests stay untouched.
+	 */
+	fun lockVaultForScreenOff() = lockVaultIfUnlocked(LockReason.BACKGROUND_TIMEOUT)
+
+	private fun lockVaultIfUnlocked(reason: LockReason) {
+		// Edge-only: no notice and no churn when already locked, so a Blocked vault is never disturbed.
+		if (VaultSessionProvider.session.state.value !is VaultState.Unlocked) return
+		VaultSessionProvider.session.lock(reason)
+		setVaultOpenState(VaultOpenState.NotOpened)
+		_uiState.update {
+			it.copy(
+				isLoading = false,
+				error = null,
+				allEntries = emptyList(),
+				filteredEntries = emptyList(),
+				entryToEdit = null,
+				showFilterSheet = false,
+				showSettingsDialog = false
+			)
+		}
+		_lockEvents.trySend(reason)
+	}
+
+	/**
 	 * Persists [entries] AND publishes them into [uiState].
 	 *
 	 * When the session holds a verified key, the write uses it: no password re-fetch and
@@ -392,6 +426,29 @@ class MainViewModel private constructor(
 		// shared state either — otherwise the UI would show entries that never loaded.
 		if (!mayWriteVault()) return
 		publishEntries(entries)
+	}
+
+	/**
+	 * Publishes only while the session still holds the SAME Unlocked instance we read with.
+	 * publishEntries joins, so a lock can land during it; the entries must not survive that lock.
+	 */
+	private suspend fun publishIfStillCurrent(entries: List<PasswordEntry>, expected: VaultState.Unlocked) {
+		if (VaultSessionProvider.session.state.value !== expected) {
+			_uiState.update { it.copy(isLoading = false) }
+			return
+		}
+		setVaultOpenState(VaultOpenState.Opened)
+		publishEntries(entries)
+		if (VaultSessionProvider.session.state.value !== expected) {
+			_uiState.update {
+				it.copy(
+					allEntries = emptyList(),
+					filteredEntries = emptyList(),
+					entryToEdit = null,
+					isLoading = false
+				)
+			}
+		}
 	}
 
 	private suspend fun publishEntries(entries: List<PasswordEntry>) {
@@ -487,6 +544,12 @@ class MainViewModel private constructor(
 		// While the vault is blocked no caller may obtain the key material: this is the
 		// single choke point that starves every downstream read/write path.
 		if (VaultOpenTracker.isBlocked) {
+			return Result.failure(VaultOpenException())
+		}
+		// A locked session must not hand out the master password while a vault exists: a caller
+		// could re-derive a key behind the session's back. The no-file case stays allowed (first
+		// entry after setup or reset), mirroring the write guard's NotOpened+absent rule.
+		if (VaultSessionProvider.session.state.value !is VaultState.Unlocked && File(dataPath).exists()) {
 			return Result.failure(VaultOpenException())
 		}
 		val storage = SecurePasswordStorage.getInstance(context)
