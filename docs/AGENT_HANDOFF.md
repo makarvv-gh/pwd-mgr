@@ -1,9 +1,9 @@
 # Agent Handoff — pwd-mgr (Android)
 
 - Repo: `C:\Users\vvmak\AndroidStudioProjects\MyKlyuchik2`, branch `extended_ver5`.
-- - State as of 2026-12-13: Step 3b-3 + backup hardening + rekey hotfix + session policy commits 1-2
-    merged into `extended_ver5`. Verify CI is green on the tip before new work (`git log --oneline -1`).
-- Tests: **83 JVM + 35 device**, green at merge. CI (`.github/workflows/ci.yml`) runs
+- State as of 2026-12-13: Step 3b-3 + backup hardening + rekey hotfix + session policy commits 1-3
+  merged into `extended_ver5`. Verify CI is green on the tip before new work (`git log --oneline -1`).
+- Tests: **89 JVM + 36 device**, green at merge. CI (`.github/workflows/ci.yml`) runs
   `assembleDebug testDebugUnitTest` only (JVM). Device suite runs locally:
   `.\gradlew.bat :app:connectedDebugAndroidTest` (emulator/device; platform-tools on PATH for manual adb).
 - Shell: PowerShell (no `find`/`grep`; `rm` is not delete — use the file tools).
@@ -116,7 +116,7 @@ unlinked from `DataState` (deferred #7).
   after a password change the session kept the OLD key, and `saveEncryptedWithKey` never verifies
   the key, so the next entry save silently produced a vault the new password could not open
   (change password -> edit entry -> relaunch = bricked vault). 2 production files +
-  `RekeyInvariantDeviceTest` (2 device tests). Verified: 35/35 device; manual biometric-path
+  `RekeyInvariantDeviceTest` (2 device tests). Verified: 36/36 device; manual biometric-path
   sequence passes on a real device. 
 - `PasswordRepository.changePassword` reads entries FROM DISK before storing the new password (unchanged).
 
@@ -135,7 +135,7 @@ unlinked from `DataState` (deferred #7).
 | Deferred issues stay deferred | Unless a step names them. |
 
 ## 4. Tests + manual checks
-- Totals: **77 JVM + 35 device** (green at 3b-3 merge). JVM may assert only refusal/decision paths
+- Totals: **89 JVM + 36 device** (green at 3b-3 merge). JVM may assert only refusal/decision paths
   (`android.util.Base64` is a stub); ALL allow-path coverage is instrumented (`androidTest`, AndroidJUnit4).
 - New in 3b-3: `SplashDecisionTest` (11) — decision table + probe-invocation counts;
   `SplashDeriveVerifyDeviceTest` (10) — real temp vaults, ASCII passwords, never `setForTesting(Opened)`, never
@@ -169,8 +169,8 @@ Also noted:
 - Startup double derivation (splash probe + loadEntries) — accepted in 3b-3; optimize later.
 
 ## 6. Next task
-Session policy **commit 3** (splash key handoff), then **commit 4** (lock + triggers). See §8 for
-the fixed decisions and the requirements carried forward. Do not start unrelated work.
+Session policy **commit 4** (screen-off lock, navigation, triggers). See §8 "Remaining work" for the
+full must-include list. Do not start unrelated work.
 
 ## 7. Working agreements
 - Verify claims against CODE before citing; docs may predate recent steps.
@@ -184,7 +184,7 @@ the fixed decisions and the requirements carried forward. Do not start unrelated
 - Verify: `.\gradlew.bat :app:testDebugUnitTest` and `:app:assembleDebug` (JVM gate); `:app:connectedDebugAndroidTest` for device.
 - Finish every task with: files changed, tests added/run, deviations, manual verification still owed.
 
-## 8. Session policy — in progress (commits 1-2 landed)
+## 8. Session policy — in progress (commits 1-3 landed)
 
 ### Landed
 - Commit 1 (`b0a5277`): `session/LoadGate.kt` — pure, no Android, no I/O:
@@ -203,6 +203,18 @@ the fixed decisions and the requirements carried forward. Do not start unrelated
   `fun unlockWithKey(key, method): Boolean` — Blocked -> zeroize + false; otherwise
   `session.onUnlocked` then `setVaultOpenState(Opened)` then clear error. No I/O, no suspension.
   CURRENTLY UNUSED: commit 3 wires it. `SessionKeyLoadDeviceTest` = 4 device tests.
+- Commit 3 ("Session policy commit 3: splash key handoff"): `SplashOutcome` added — `Unlocked` is a
+  PLAIN class carrying the live key with a secret-free toString and identity equality; the other
+  three are data objects. `classifySplashOutcome` wraps the UNCHANGED `classifySplash` through a
+  capturing probe, so row order and probe counts are preserved and `SplashDecisionTest` is
+  untouched. `deriveAndVerify` now returns `SplashOutcome`; `probeVault` returns `ByteArray?` and
+  zeroizes only when the key was NOT handed over. `SplashScreen.onAuthenticated` is
+  `(ByteArray?) -> Unit`, and the key is captured INSIDE the IO block with a try/finally so a
+  cancellation on resume still zeroizes it. AppNavHost hands a non-null key to
+  `mainViewModel.unlockWithKey(key, MASTER_PASSWORD)` (adopts or zeroizes) before navigating.
+  NET EFFECT: startup derives ONCE; Main's `loadEntries` uses the session key. `unlockWithKey` is
+  now actually used. Tests: `SplashOutcomeTest` (6 JVM); `SplashDeriveVerifyDeviceTest` retyped to
+  SplashOutcome + 1 new test (11 device). 
 - This SUPERSEDES the §1.6 claim that `loadEntries` is the only `session.onUnlocked` caller:
   `unlockWithKey` and `rekeyAfterPasswordChange` also call it.
 
@@ -219,28 +231,36 @@ the fixed decisions and the requirements carried forward. Do not start unrelated
   `SplashDecisionTest` cases keep their meaning.
 
 ### Remaining work
-- Commit 3: splash handoff. `SplashOutcome` with a PLAIN class `Unlocked(key)` (secret-free
-  toString, no key-derived equality — never a data class). Adopt-or-zeroize contract; splash
-  hands over ONLY the key (entries come from `loadEntries` via the session key).
-- Commit 4 MUST include all of: `lockVaultForScreenOff` (reuse `LockReason.BACKGROUND_TIMEOUT`,
-  KDoc the naming caveat); Blocked-precedence guard in `setVaultOpenState` (must not break
-  `confirmVaultReset`'s direct `VaultOpenTracker.reset()`); `Channel<LockReason>` + AppNavHost
-  collection navigating with `popUpTo(Screen.Main.route){inclusive=true}`; MainActivity receiver
-  registered in onCreate / unregistered in onDestroy (NOT onResume/onPause, and never lock in
-  onDestroy — rotation); D8 `getDecryptedPassword` refusal when session Locked AND file exists;
+- Commit 4 (the last one) MUST include all of: `lockVaultForScreenOff` (reuse
+  `LockReason.BACKGROUND_TIMEOUT`, KDoc the naming caveat); the Blocked-precedence guard in
+  `setVaultOpenState` (must not break `confirmVaultReset`'s direct `VaultOpenTracker.reset()`);
+  `Channel<LockReason>` + AppNavHost collection navigating with
+  `popUpTo(Screen.Main.route){inclusive=true}`; MainActivity's ACTION_SCREEN_OFF receiver registered
+  in onCreate / unregistered in onDestroy (NOT onResume/onPause, and never lock in onDestroy —
+  rotation); D8 `getDecryptedPassword` refusal when the session is Locked AND the file exists;
   and the PUBLISH-RACE guard — `publishEntries` joins, so re-check session identity AFTER
   publishing and clear if a lock landed meanwhile.
 
 ### Known limitations (recorded, not fixed)
-- After `finishAffinity` the receiver is unregistered while the process may survive, so the key
-  can linger until relaunch or process death.
+- After `finishAffinity` the receiver is unregistered while the process may survive, so the key can
+  linger until relaunch or process death.
 - Background-only lock, foreground inactivity timer, configurable timeout UI, and
   `UnlockMethod.CONVENIENCE` are all deferred.
+- Splash in landscape: the fixed 300.dp logo pushes the login button off-screen and the Column does
+  not scroll. Pre-existing UI bug, deferred.
+- The splash password field uses `remember`, not `rememberSaveable`, so it clears on rotation.
+  This is CORRECT BY DESIGN: retaining it would write a plaintext password into the saved-state
+  bundle, which the secrets rule forbids. Do NOT "fix" this.
 
-### Manual checks done on device (2026-12-13, commit 2)
-Install -> first-launch splash; CSV import -> exit -> relaunch -> edit; new entry -> exit ->
-relaunch -> edit; change password -> exit -> relaunch -> edit; corrupt vault via run-as ->
-recovery -> Exit -> recovery again -> Reset -> first-launch splash. All passed.
+### Manual checks done on device
+- Commit 2 (2026-12-13): install -> first-launch splash; CSV import -> exit -> relaunch -> edit;
+  new entry -> exit -> relaunch -> edit; change password -> exit -> relaunch -> edit; corrupt vault
+  via run-as -> recovery -> Exit -> recovery again -> Reset -> first-launch splash.
+- Commit 3 (2026-12-13): correct password opens Main with entries; wrong password stays with the
+  error; change password then edit an entry; corrupt vault -> recovery -> Exit -> recovery -> Reset
+  -> first-time launch; rotation during the password check then re-enter and log in (password field
+  clears by design; landscape button placement is the deferred UI bug above).
+- Automated at commit 3: 89 JVM, 36/36 device.
 
 ### Process lessons
 - **"Publish to GitHub" must be clicked in Coder.** Text in its reply is NOT a push. A grayed-out
@@ -250,3 +270,9 @@ recovery -> Exit -> recovery again -> Reset -> first-launch splash. All passed.
   `.\gradlew.bat :app:connectedDebugAndroidTest` locally before pushing.
 - CI "could not resolve plugin artifact" with unchanged build config is transient: RE-RUN the
   job. Never edit the plugin version to chase it.
+- IDE GitHub OAuth can fail while GitHub itself is fine. Terminal `git push` uses Git Credential
+  Manager — a separate auth path. Minimal classic PAT scope for this public repo is `public_repo`
+  (add `workflow` only if a step edits `.github/workflows/`). If push keeps failing, remove the
+  cached `git:https://github.com` entry in Windows Credential Manager and retry.
+- When Coder cannot push (its sandbox may have no remote and no credentials), apply the prompt's
+  exact code locally and let CI verify. Do not wait on the agent.
