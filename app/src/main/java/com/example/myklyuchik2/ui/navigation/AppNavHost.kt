@@ -6,6 +6,7 @@ import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContract
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -86,6 +87,18 @@ fun AppNavHost(
 		context = appContext,
 		assetManager = appContext.assets
 	)
+
+	// A screen-off lock zeroizes the key and clears the lists; route to re-auth. Collected here on a
+	// DEDICATED channel so MainScreen's UiEvent collector is not starved.
+	LaunchedEffect(mainViewModel) {
+		mainViewModel.lockEvents.collect {
+			navController.navigate(Screen.Splash.route) {
+				popUpTo(Screen.Main.route) { inclusive = true }
+				launchSingleTop = true
+			}
+		}
+	}
+
 	// Headless CSV import host: kept in the Activity's ViewModelStore so an import
 	// survives recompositions, but it never draws a screen of its own.
 	val activity = context.findActivity()

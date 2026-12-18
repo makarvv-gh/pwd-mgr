@@ -1,5 +1,7 @@
 package com.example.myklyuchik2.session
 
+import com.example.myklyuchik2.data.storage.VaultOpenState
+
 /**
  * Pure decision gate for vault-open attempts (session policy v1).
  *
@@ -24,4 +26,12 @@ object LoadGate {
 		state is VaultState.Unlocked ||
 			lastLockReason == LockReason.PROCESS_START ||
 			!vaultFileExists
+
+	/**
+	 * Blocked is sticky: a Blocked tracker may only be replaced by another Blocked. Returns the
+	 * state that should actually be written. The confirmed local reset clears the tracker directly
+	 * and deliberately does not go through this rule.
+	 */
+	fun nextOpenState(current: VaultOpenState, incoming: VaultOpenState): VaultOpenState =
+		if (current is VaultOpenState.Blocked && incoming !is VaultOpenState.Blocked) current else incoming
 }
