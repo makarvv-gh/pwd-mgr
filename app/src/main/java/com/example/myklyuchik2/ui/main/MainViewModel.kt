@@ -255,9 +255,12 @@ class MainViewModel private constructor(
 			val result = LocalVaultReset.resetAll(context)
 			if (result.success) {
 				VaultOpenTracker.reset()
-				// The vault file and the stored password are gone: zeroize any held key and
-				// return the session to Locked so nothing survives a confirmed reset.
-				VaultSessionProvider.session.lock(LockReason.MANUAL)
+				// A confirmed reset returns this process to a FIRST-USE state: the vault, the marker
+				// and the stored password are all gone. The lock reason must therefore be
+				// PROCESS_START, not MANUAL — otherwise LoadGate treats the wiped process as
+				// post-auth-locked and refuses to open the freshly created vault, leaving the list
+				// empty and every later write blocked until the process dies.
+				VaultSessionProvider.session.lock(LockReason.PROCESS_START)
 				_uiState.value = UiState()
 			}
 			onFinished(result.success)
