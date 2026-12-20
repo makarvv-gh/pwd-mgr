@@ -1,9 +1,10 @@
 # Agent Handoff — pwd-mgr (Android)
 
 - Repo: `C:\Users\vvmak\AndroidStudioProjects\MyKlyuchik2`, branch `extended_ver5`.
-- State as of 2026-12-13: Step 3b-3 + backup hardening + rekey hotfix + session policy commits 1-3
-  merged into `extended_ver5`. Verify CI is green on the tip before new work (`git log --oneline -1`).
-- Tests: **89 JVM + 36 device**, green at merge. CI (`.github/workflows/ci.yml`) runs
+- State as of 2026-12-13: Step 3b-3 + backup hardening + rekey hotfix + session policy commits 1-4
+  (arc COMPLETE, plus three follow-up fixes) merged into `extended_ver5`. Verify CI is green on the
+  tip before new work (`git log --oneline -1`).
+- Tests: **94 JVM + 36 device**, green at merge. CI (`.github/workflows/ci.yml`) runs
   `assembleDebug testDebugUnitTest` only (JVM). Device suite runs locally:
   `.\gradlew.bat :app:connectedDebugAndroidTest` (emulator/device; platform-tools on PATH for manual adb).
 - Shell: PowerShell (no `find`/`grep`; `rm` is not delete — use the file tools).
@@ -135,7 +136,7 @@ unlinked from `DataState` (deferred #7).
 | Deferred issues stay deferred | Unless a step names them. |
 
 ## 4. Tests + manual checks
-- Totals: **89 JVM + 36 device** (green at 3b-3 merge). JVM may assert only refusal/decision paths
+- Totals: **94 JVM + 36 device** (green at 3b-3 merge). JVM may assert only refusal/decision paths
   (`android.util.Base64` is a stub); ALL allow-path coverage is instrumented (`androidTest`, AndroidJUnit4).
 - New in 3b-3: `SplashDecisionTest` (11) — decision table + probe-invocation counts;
   `SplashDeriveVerifyDeviceTest` (10) — real temp vaults, ASCII passwords, never `setForTesting(Opened)`, never
@@ -169,8 +170,14 @@ Also noted:
 - Startup double derivation (splash probe + loadEntries) — accepted in 3b-3; optimize later.
 
 ## 6. Next task
-Session policy **commit 4** (screen-off lock, navigation, triggers). See §8 "Remaining work" for the
-full must-include list. Do not start unrelated work.
+The session-policy arc is COMPLETE. Next is a roadmap choice, not a continuation. Candidates:
+1. Stop storing the master password reversibly (large; needs migration + Windows coordination).
+   This is the root issue that makes silent re-unlock possible at all.
+2. Biometric reconciliation, including whether the password-change biometric step-up should exist
+   (it falls back to password-only, so it is not a consistent boundary).
+3. Small deferred UX items from §8 (import retry after re-auth, FAB/snackbar, splash landscape).
+4. Salt-at-setup; CSV export prompt / cleartext-export policy.
+   Human chooses. Do not start unrelated work.
 
 ## 7. Working agreements
 - Verify claims against CODE before citing; docs may predate recent steps.
@@ -184,95 +191,102 @@ full must-include list. Do not start unrelated work.
 - Verify: `.\gradlew.bat :app:testDebugUnitTest` and `:app:assembleDebug` (JVM gate); `:app:connectedDebugAndroidTest` for device.
 - Finish every task with: files changed, tests added/run, deviations, manual verification still owed.
 
-## 8. Session policy — in progress (commits 1-3 landed)
+## 8. Session policy — COMPLETE (commits 1-4 + three follow-up fixes)
 
 ### Landed
 - Commit 1 (`b0a5277`): `session/LoadGate.kt` — pure, no Android, no I/O:
   `mayAttemptLoad(state, lastLockReason, vaultFileExists) =
    state is Unlocked || lastLockReason == PROCESS_START || !vaultFileExists`.
-  Wired as the FIRST statement of `loadEntries()`, BEFORE `viewModelScope.launch`, so a refusal
-  is silent: no isLoading, no event, no tracker write. `LoadGateTest` = 6 JVM tests.
-- Commit 2 (`6a4bed6`): session-key load path + sole unlock entry point.
-  `loadEntries()` order is now: gate -> launch -> isLoading -> absent-file early return ->
-  SESSION-KEY BRANCH (when Unlocked) -> unchanged stored-password path.
-  Session-key branch rules: `IllegalStateException` converts to the file-private
-  `SessionLockedException` ONLY when `key.isClosed` (otherwise rethrown, so real errors still
-  fail closed); the `=== sessionState` identity re-check guards BOTH `setVaultOpenState(Opened)`
-  AND `publishEntries`; isLoading is cleared on every non-publishing exit; genuine open failures
-  still map to `blockVault(OPEN_FAILED)`.
-  `fun unlockWithKey(key, method): Boolean` — Blocked -> zeroize + false; otherwise
-  `session.onUnlocked` then `setVaultOpenState(Opened)` then clear error. No I/O, no suspension.
-  CURRENTLY UNUSED: commit 3 wires it. `SessionKeyLoadDeviceTest` = 4 device tests.
-- Commit 3 ("Session policy commit 3: splash key handoff"): `SplashOutcome` added — `Unlocked` is a
-  PLAIN class carrying the live key with a secret-free toString and identity equality; the other
-  three are data objects. `classifySplashOutcome` wraps the UNCHANGED `classifySplash` through a
-  capturing probe, so row order and probe counts are preserved and `SplashDecisionTest` is
-  untouched. `deriveAndVerify` now returns `SplashOutcome`; `probeVault` returns `ByteArray?` and
-  zeroizes only when the key was NOT handed over. `SplashScreen.onAuthenticated` is
-  `(ByteArray?) -> Unit`, and the key is captured INSIDE the IO block with a try/finally so a
-  cancellation on resume still zeroizes it. AppNavHost hands a non-null key to
-  `mainViewModel.unlockWithKey(key, MASTER_PASSWORD)` (adopts or zeroizes) before navigating.
-  NET EFFECT: startup derives ONCE; Main's `loadEntries` uses the session key. `unlockWithKey` is
-  now actually used. Tests: `SplashOutcomeTest` (6 JVM); `SplashDeriveVerifyDeviceTest` retyped to
-  SplashOutcome + 1 new test (11 device). 
+  Wired as the FIRST statement of `loadEntries()`, BEFORE `viewModelScope.launch`, so a refusal is
+  silent. `LoadGateTest` = 6 JVM tests.
+- Commit 2 (`6a4bed6`): session-key load path + `unlockWithKey(key, method): Boolean` (Blocked ->
+  zeroize + false; otherwise adopt then Opened). File-private `SessionLockedException`;
+  `IllegalStateException` converts to it ONLY when `key.isClosed`, otherwise rethrown.
+  `SessionKeyLoadDeviceTest` = 4 device tests.
+- Commit 3: `SplashOutcome` — `Unlocked` is a PLAIN class carrying the live key, secret-free toString,
+  identity equality. `classifySplashOutcome` wraps the UNCHANGED `classifySplash` via a capturing
+  probe, so row order and probe counts hold and `SplashDecisionTest` is untouched. `probeVault`
+  returns `ByteArray?` and zeroizes only when NOT handed over. SplashScreen captures the key INSIDE
+  the IO block with try/finally so cancellation still zeroizes. AppNavHost hands the key to
+  `unlockWithKey`. NET: startup derives ONCE. `SplashOutcomeTest` (6 JVM);
+  `SplashDeriveVerifyDeviceTest` retyped + 1 new (11 device).
+- Commit 4: `LoadGate.nextOpenState` (sticky-Blocked, 5 JVM tests — LoadGateTest now 11);
+  `lockVaultForScreenOff()` / private `lockVaultIfUnlocked(reason)`; dedicated BUFFERED
+  `Channel<LockReason>` + `lockEvents`; precedence-guarded `setVaultOpenState`;
+  `publishIfStillCurrent` in BOTH load paths; D8 refusal in `getDecryptedPassword`; MainActivity's
+  ACTION_SCREEN_OFF receiver (onCreate/onDestroy); AppNavHost collects `lockEvents` above NavHost.
+  Screen-off reuses `LockReason.BACKGROUND_TIMEOUT` (KDoc records the naming caveat).
 - This SUPERSEDES the §1.6 claim that `loadEntries` is the only `session.onUnlocked` caller:
   `unlockWithKey` and `rekeyAfterPasswordChange` also call it.
 
-### Fixed decisions (do not re-litigate)
-- v1 locks on ACTION_SCREEN_OFF ONLY, IMMEDIATELY. Background-only locking and any grace period
-  are deferred. No grace constant, no timestamp math.
-- Reuse `VaultOpenState.NotOpened` + session Locked as "needs re-auth"; write-guard truth table
-  unchanged. Reuse the existing splash route; no new route, no new strings.
-- Lock -> navigation via an OBSERVED EVENT (Channel) collected in AppNavHost. Never store a
-  NavController or nav lambda on the process-wide singleton ViewModel.
-- Total key ownership: every key array is ADOPTED by `session.onUnlocked` or ZEROIZED — never
-  both, never neither. `withKey` passes the LIVE array; `close()` zeroizes it.
-- `classifySplash` row order and probe counts (0 rows 1-3, exactly 1 rows 4-5) preserved; the 11
-  `SplashDecisionTest` cases keep their meaning.
+### Policy invariants now enforced (do not regress)
+- Screen-off lock is EDGE-ONLY: returns immediately unless the session is Unlocked. A Locked or
+  Blocked vault gets no notice and no churn.
+- Blocked is STICKY via `LoadGate.nextOpenState`; UiState always projects the ACTUAL tracker value.
+  `confirmVaultReset`'s direct `VaultOpenTracker.reset()` deliberately bypasses the rule.
+- Lock order: session.lock (zeroize) -> tracker NotOpened -> clear decrypted UI state -> emit notice.
+- The notice uses a DEDICATED `Channel<LockReason>(BUFFERED)`. Rendezvous would drop `trySend` when
+  no collector is suspended. MainScreen's `events` channel is untouched.
+- Lock navigation clears the WHOLE back stack: `popUpTo(0) { inclusive = true }`.
+- `publishIfStillCurrent` in BOTH load paths, pre-check AND post-join identity re-check.
+- `getDecryptedPassword` refuses when the session is not Unlocked AND the vault file exists.
+- Receiver registered in onCreate, unregistered in onDestroy. onDestroy MUST NOT lock (rotation).
+- CSV import reports success ONLY when `persistEntries` returns true.
+- A confirmed reset locks with `PROCESS_START`, never `MANUAL` (see defects below).
 
-### Remaining work
-- Commit 4 (the last one) MUST include all of: `lockVaultForScreenOff` (reuse
-  `LockReason.BACKGROUND_TIMEOUT`, KDoc the naming caveat); the Blocked-precedence guard in
-  `setVaultOpenState` (must not break `confirmVaultReset`'s direct `VaultOpenTracker.reset()`);
-  `Channel<LockReason>` + AppNavHost collection navigating with
-  `popUpTo(Screen.Main.route){inclusive=true}`; MainActivity's ACTION_SCREEN_OFF receiver registered
-  in onCreate / unregistered in onDestroy (NOT onResume/onPause, and never lock in onDestroy —
-  rotation); D8 `getDecryptedPassword` refusal when the session is Locked AND the file exists;
-  and the PUBLISH-RACE guard — `publishEntries` joins, so re-check session identity AFTER
-  publishing and clear if a lock landed meanwhile.
+### Fixed defects found by MANUAL testing (2026-12-13) — CI could not see any of these
+1. Lock navigation used `popUpTo(Screen.Main.route){inclusive=true}`. When that pop did not match,
+   the stack became [Main, Splash] and Back revealed an (empty) Main — app functionality reachable
+   without authentication. Fixed with `popUpTo(0)`.
+2. `CsvImportHost.persistEntries` returned Unit while having five refusal paths that notify an error
+   and return; `importCsv` then unconditionally called `notifySuccess`, so a refused import reported
+   "N entries imported". Pre-existing, exposed by the new lock. Fixed: returns Boolean, success gated.
+3. `confirmVaultReset` locked with `MANUAL`. Because `finishAffinity` does not kill the process, that
+   reason survived; once the first CSV import created the vault file, all three LoadGate terms were
+   false, so `loadEntries` refused FOREVER in that process — "N imported" with an empty list, and
+   every later write blocked until the process died. Fresh installs were unaffected (PROCESS_START).
+   Fixed: reset locks with `PROCESS_START`, the genuine first-use condition, already pinned by
+   `LoadGateTest.allowedOnColdStart`. Discriminator: force-stopping after Reset made it work.
 
-### Known limitations (recorded, not fixed)
-- After `finishAffinity` the receiver is unregistered while the process may survive, so the key can
-  linger until relaunch or process death.
+### Deferred backlog (not fixed)
+- Auto-retry a CSV import after re-authentication: the refusal is correct, but the user's intent is
+  lost and the message does not say to re-run it.
+- The Main FAB stays tappable under a snackbar (an accidental tap opened the entry screen).
+- Splash in landscape: the fixed 300.dp logo pushes the login button off-screen; no scroll.
+- After `finishAffinity` the process may survive, so the session key can linger until relaunch or
+  process death.
 - Background-only lock, foreground inactivity timer, configurable timeout UI, and
-  `UnlockMethod.CONVENIENCE` are all deferred.
-- Splash in landscape: the fixed 300.dp logo pushes the login button off-screen and the Column does
-  not scroll. Pre-existing UI bug, deferred.
+  `UnlockMethod.CONVENIENCE` remain deferred.
 - The splash password field uses `remember`, not `rememberSaveable`, so it clears on rotation.
-  This is CORRECT BY DESIGN: retaining it would write a plaintext password into the saved-state
-  bundle, which the secrets rule forbids. Do NOT "fix" this.
+  CORRECT BY DESIGN — retaining it would write a plaintext password into saved state. Do NOT fix.
 
 ### Manual checks done on device
-- Commit 2 (2026-12-13): install -> first-launch splash; CSV import -> exit -> relaunch -> edit;
-  new entry -> exit -> relaunch -> edit; change password -> exit -> relaunch -> edit; corrupt vault
-  via run-as -> recovery -> Exit -> recovery again -> Reset -> first-launch splash.
-- Commit 3 (2026-12-13): correct password opens Main with entries; wrong password stays with the
-  error; change password then edit an entry; corrupt vault -> recovery -> Exit -> recovery -> Reset
-  -> first-time launch; rotation during the password check then re-enter and log in (password field
-  clears by design; landscape button placement is the deferred UI bug above).
-- Automated at commit 3: 89 JVM, 36/36 device.
+- Commit 2: install -> first-launch splash; CSV import / new entry / change password, each followed by
+  exit -> relaunch -> edit; corrupt vault -> recovery -> Exit -> recovery -> Reset -> first launch.
+- Commit 3: correct password opens Main; wrong password keeps the error; change password then edit;
+  corrupt vault -> recovery -> Reset; rotation during the check then re-enter and log in.
+- Commit 4: screen off -> on -> splash -> Back exits via the double-back toast (never Main); rotation,
+  notification shade, app switch with screen on, and long CSV-picker dwell all do NOT lock; screen-off
+  while backgrounded locks and re-auth restores; normal CSV import imports and reports success;
+  import after a lock shows ONLY the refusal; corrupt vault -> recovery -> Exit -> Reset -> first launch.
+- Post-reset fix: Reset -> relaunch -> set password -> first CSV import shows entries immediately ->
+  second CSV import succeeds and appends; screen-off lock and fresh-install import still behave.
+- NOT explicitly exercised: screen-off while on the recovery screen. Protected by construction
+  (edge-only lock, plus the splash probe re-blocking a corrupt vault) and the JVM precedence tests.
+- Automated: 94 JVM, 36/36 device.
 
 ### Process lessons
-- **"Publish to GitHub" must be clicked in Coder.** Text in its reply is NOT a push. A grayed-out
-  button is correct for Phase 0 (no files changed) but means unpublished work otherwise.
+- **The Publish button snapshots the DIRTY WORKING TREE.** It does not use Coder's shell git, which
+  has no remote and no credentials. Instruct Coder NOT to commit. If it commits, the tree is clean and
+  the button goes inactive — that is what stranded commit 3. A grayed-out button after a read-only
+  Phase 0 is correct; after an implementation phase it means the tree is clean.
+- **`finishAffinity` does not kill the process.** Process-wide session state survives — both the key
+  and `lastLockReason`. Two separate issues came from assuming otherwise.
+- Manual device testing found three defects that CI and the full automated suite could not see.
+  Always run the manual matrix before pushing.
 - One phase per chat; long Coder chats degrade into invented APIs and call sites.
-- CI runs JVM only. It never compiles androidTest — always run
+- CI runs JVM only and never compiles androidTest — always run
   `.\gradlew.bat :app:connectedDebugAndroidTest` locally before pushing.
-- CI "could not resolve plugin artifact" with unchanged build config is transient: RE-RUN the
-  job. Never edit the plugin version to chase it.
-- IDE GitHub OAuth can fail while GitHub itself is fine. Terminal `git push` uses Git Credential
-  Manager — a separate auth path. Minimal classic PAT scope for this public repo is `public_repo`
-  (add `workflow` only if a step edits `.github/workflows/`). If push keeps failing, remove the
-  cached `git:https://github.com` entry in Windows Credential Manager and retry.
-- When Coder cannot push (its sandbox may have no remote and no credentials), apply the prompt's
-  exact code locally and let CI verify. Do not wait on the agent.
+- CI "could not resolve plugin artifact" with unchanged build config is transient: RE-RUN the job.
+- IDE GitHub OAuth can fail while GitHub is fine; terminal push uses Git Credential Manager. Minimal
+  classic PAT scope for this public repo is `public_repo` (+ `workflow` only if editing CI files).
