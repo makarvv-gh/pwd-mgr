@@ -93,7 +93,7 @@ fun AppNavHost(
 	LaunchedEffect(mainViewModel) {
 		mainViewModel.lockEvents.collect {
 			navController.navigate(Screen.Splash.route) {
-				popUpTo(Screen.Main.route) { inclusive = true }
+				popUpTo(0) { inclusive = true }
 				launchSingleTop = true
 			}
 		}

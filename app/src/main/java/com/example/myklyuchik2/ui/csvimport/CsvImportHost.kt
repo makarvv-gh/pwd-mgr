@@ -91,7 +91,7 @@ class CsvImportHost(private val mainViewModel: MainViewModel) : ViewModel() {
                                         return@launch
                                 }
 
-                                persistEntries(entries)
+                                if (!persistEntries(entries)) return@launch
                                 Log.d(TAG, "Imported ${entries.size} entries from $uri")
                                 notifySuccess("Импортировано записей: ${entries.size}")
                         } catch (e: Exception) {
@@ -191,21 +191,21 @@ class CsvImportHost(private val mainViewModel: MainViewModel) : ViewModel() {
          *   the existing ciphertext undecryptable;
          * - a spurious vault (data file without the install marker) is never overwritten.
          */
-        private suspend fun persistEntries(entries: List<PasswordEntry>) {
+        private suspend fun persistEntries(entries: List<PasswordEntry>): Boolean {
                 val appContext = mainViewModel.getContext()
                 val dataPath = File(appContext.filesDir, "passwords.enc").absolutePath
 
                 if (!mainViewModel.mayWriteVault()) {
                         notifyError(appContext.getString(R.string.vault_write_refused_import))
-                        return
+                        return false
                 }
 
                 val decryptedPassword = mainViewModel.getDecryptedPassword().getOrElse {
                         notifyError(appContext.getString(R.string.vault_write_refused_import))
-                        return
+                        return false
                 }
 
-                when (AppInitializer.determineDataState(appContext)) {
+                return when (AppInitializer.determineDataState(appContext)) {
                         DataState.FirstTimeUse, DataState.NoDataYet -> {
                                 // Legitimate first-time creation: no vault file exists yet.
                                 val salt = CryptoService.generateSalt()
@@ -214,6 +214,7 @@ class CsvImportHost(private val mainViewModel: MainViewModel) : ViewModel() {
                                 }
                                 AppInitializer.markAppInitialized(appContext)
                                 mainViewModel.saveAndReload(entries)
+                                true
                         }
 
                         DataState.NormalUse -> {
@@ -222,7 +223,7 @@ class CsvImportHost(private val mainViewModel: MainViewModel) : ViewModel() {
                                         // user decide through the recovery screen.
                                         mainViewModel.markVaultBlocked(VaultBlockReason.OPEN_FAILED)
                                         notifyError("Файл данных повреждён: требуется восстановление хранилища")
-                                        return
+                                        return false
                                 }
                                 // App initialized, data file exists - append imported entries and re-encrypt,
                                 // preserving the existing salt.
@@ -234,7 +235,7 @@ class CsvImportHost(private val mainViewModel: MainViewModel) : ViewModel() {
                                         // writing with a new salt would silently destroy the vault.
                                         mainViewModel.markVaultBlocked(VaultBlockReason.OPEN_FAILED)
                                         notifyError("Файл данных повреждён: требуется восстановление хранилища")
-                                        return
+                                        return false
                                 }
                                 val salt = android.util.Base64.decode(
                                         container.salt,
@@ -245,6 +246,7 @@ class CsvImportHost(private val mainViewModel: MainViewModel) : ViewModel() {
                                 }
                                 // Update the SHARED MainViewModel so the visible UI refreshes immediately.
                                 mainViewModel.saveAndReload(newEntries)
+                                true
                         }
 
                         DataState.SpuriousData -> {
@@ -253,6 +255,7 @@ class CsvImportHost(private val mainViewModel: MainViewModel) : ViewModel() {
                                 // clear it.
                                 mainViewModel.markVaultBlocked(VaultBlockReason.ORPHANED_VAULT)
                                 notifyError("Найдено существующее хранилище: требуется восстановление")
+                                false
                         }
                 }
         }
