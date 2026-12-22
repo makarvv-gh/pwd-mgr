@@ -111,6 +111,15 @@ object CryptoService {
 		val salt = decodeFromContainer(container.salt)
 		return VaultCrypto.deriveKey(password, salt)
 	}
+
+	/**
+	 * Derives the 32-byte combined vault key from [password] and RAW [salt] bytes, using the same
+	 * schedule as the container-based helpers. For callers holding the salt outside a container
+	 * (the master-password verifier). Adds no encoding: Base64 stays confined to this object.
+	 */
+	fun deriveKeyForSalt(password: String, salt: ByteArray): ByteArray =
+		VaultCrypto.deriveKey(password, salt)
+
 	// ---- salt access (Step 3b-2a) --------------------------------------------------
 
 	/**

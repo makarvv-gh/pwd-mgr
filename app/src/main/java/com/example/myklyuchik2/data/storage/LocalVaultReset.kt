@@ -14,9 +14,10 @@ import java.io.File
  * vault-recovery screen (see `MainViewModel.confirmVaultReset`) — never as an
  * implicit "repair" of a vault that merely failed to open.
  *
- * Nothing here regenerates keys: after the vault, the install marker and the stored
- * password are gone, the existing first-time-setup path lazily creates a fresh
- * non-auth-bound key under the same alias.
+ * Nothing here regenerates keys: after the vault, the install marker, the stored
+ * password and the one-way master-password verifier record are gone, the existing
+ * first-time-setup path lazily creates a fresh non-auth-bound key under the same
+ * alias and a fresh verifier salt.
  */
 object LocalVaultReset {
 
@@ -24,13 +25,14 @@ object LocalVaultReset {
 	private const val DATA_FILE_NAME = "passwords.enc"
 
 	/** Which step failed. Used for a safe, secret-free error message only. */
-	enum class Step { VAULT_FILE, INSTALL_MARKER, STORED_PASSWORD }
+	enum class Step { VAULT_FILE, INSTALL_MARKER, STORED_PASSWORD, VERIFIER }
 
 	data class Result(val success: Boolean, val failedStep: Step? = null)
 
 	/**
 	 * Deletes, in this order: `filesDir/passwords.enc`, the install marker, the stored
-	 * master password (prefs + AndroidKeyStore alias).
+	 * master password (prefs + AndroidKeyStore alias) and the one-way master-password
+	 * verifier record (its own prefs file).
 	 *
 	 * The caller is responsible for clearing the in-memory state afterwards
 	 * (`MainViewModel` resets its `UiState`, including the entry lists and the
@@ -68,6 +70,13 @@ object LocalVaultReset {
 			SecurePasswordStorage.getInstance(appContext).resetStoredPassword()
 		if (!storedPasswordCleared) {
 			return@withContext Result(false, Step.STORED_PASSWORD)
+		}
+
+		// 4. The one-way master-password verifier record. Cleared last so a partial failure still
+		// leaves the app in a first-use state: the vault and marker are already gone.
+		val verifierCleared = MasterPasswordVerifier.getInstance(appContext).clear()
+		if (!verifierCleared) {
+			return@withContext Result(false, Step.VERIFIER)
 		}
 
 		Log.d(TAG, "Local vault reset completed")

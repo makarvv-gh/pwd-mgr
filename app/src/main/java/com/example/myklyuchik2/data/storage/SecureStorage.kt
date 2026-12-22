@@ -162,7 +162,7 @@ object SecureStorage {
 
 		val jsonContent = file.readText()
 		return try {
-			gson.fromJson(jsonContent, StorageContainer::class.java)
+			gson.fromJson(jsonContent, StorageContainer::class.java) ?: StorageContainer("", "")
 		} catch (e: Exception) {
 			StorageContainer("", "")
 		}
@@ -223,6 +223,24 @@ object SecureStorage {
 		val salt = CryptoService.saltOf(
 			CryptoService.EncryptedContainer(stored.salt, stored.encrypted_data)
 		)
+		val plainJson = gson.toJson(entries.map { it.toDict() })
+		val encrypted = CryptoService.encryptToContainer(plainJson, combinedKey, salt)
+		File(outputFile).writeText(
+			gson.toJson(StorageContainer(encrypted.salt, encrypted.encryptedData))
+		)
+	}
+
+	/**
+	 * Creates a vault file with a caller-supplied key and salt. Refuses before any crypto or file
+	 * write when the vault is not open for writing.
+	 */
+	fun createEncryptedWithKey(
+		entries: List<PasswordEntry>,
+		combinedKey: ByteArray,
+		outputFile: String,
+		salt: ByteArray
+	) {
+		VaultOpenTracker.requireOpenForWrite(outputFile)
 		val plainJson = gson.toJson(entries.map { it.toDict() })
 		val encrypted = CryptoService.encryptToContainer(plainJson, combinedKey, salt)
 		File(outputFile).writeText(
