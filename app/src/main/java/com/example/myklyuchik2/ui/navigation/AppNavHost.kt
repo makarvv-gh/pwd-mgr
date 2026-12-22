@@ -169,7 +169,12 @@ fun AppNavHost(
 		}
 
 		composable(Screen.FirstTimeSetup.route) {
-			FirstTimeSetupScreen { password ->
+			FirstTimeSetupScreen { key ->
+				// The setup path hands back a VERIFIED live key: the sole unlock entry point adopts
+				// it or zeroizes it. A null key means the setup failed and nothing was adopted.
+				if (key != null) {
+					mainViewModel.unlockWithKey(key, UnlockMethod.MASTER_PASSWORD)
+				}
 				navController.navigate(Screen.Main.route) {
 					popUpTo(Screen.FirstTimeSetup.route) { inclusive = true }
 				}

@@ -19,6 +19,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.LifecycleOwner
 import kotlinx.coroutines.CoroutineScope
 import com.example.myklyuchik2.R
+import com.example.myklyuchik2.data.storage.MasterPasswordVerifier
 import com.example.myklyuchik2.data.storage.SecurePasswordStorage
 import com.example.myklyuchik2.ui.theme.MyKlyuchikTheme
 import com.example.myklyuchik2.utils.Constants
@@ -131,11 +132,20 @@ private fun launchAndAuthenticate(
 		var pendingKey: ByteArray? = null
 		try {
 			val outcome = withContext(Dispatchers.IO) {
-				val stored = runCatching {
-					SecurePasswordStorage.getInstance(context).decryptPassword()
-				}.getOrNull()
 				val vaultPath = File(context.filesDir, "passwords.enc").absolutePath
-				val result = deriveAndVerify(password, stored, vaultPath)
+				val verifier = MasterPasswordVerifier.getInstance(context)
+				val record = verifier.load()
+				val result = if (record != null) {
+					deriveAndVerifyWithVerifier(password, vaultPath) {
+						verifier.deriveAndCheck(password, record)
+					}
+				} else {
+					// Legacy install: no verifier yet. Unchanged stored-password path.
+					val stored = runCatching {
+						SecurePasswordStorage.getInstance(context).decryptPassword()
+					}.getOrNull()
+					deriveAndVerify(password, stored, vaultPath)
+				}
 				if (result is SplashOutcome.Unlocked) pendingKey = result.key
 				result
 			}
