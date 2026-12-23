@@ -176,10 +176,12 @@ fun FirstTimeSetupScreen(
                                     derivedKey.fill(0)
                                     return@withContext null
                                 }
+                                // Register for zeroization BEFORE the marker write: if it throws,
+                                // the outer finally must still reach this key.
+                                pendingKey = derivedKey
                                 // (d) Everything durable succeeded: this launch skips setup next time.
                                 AppInitializer.markAppInitialized(context)
                                 // (e) Hand the live key back to the main thread.
-                                pendingKey = derivedKey
                                 derivedKey
                             }
                             if (key == null) {

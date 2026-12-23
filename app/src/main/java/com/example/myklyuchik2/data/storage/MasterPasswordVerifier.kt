@@ -57,6 +57,18 @@ class MasterPasswordVerifier private constructor(context: Context) {
 	fun clear(): Boolean = prefs.edit().clear().commit()
 
 	/**
+	 * Re-derives the check value for [password] under an EXISTING [salt] and persists it.
+	 * Used when the master password changes: the salt must NOT change, or the record's key would
+	 * diverge from the vault's key. The derived key is never handed over and is zeroized here.
+	 */
+	fun replaceForPassword(password: String, salt: ByteArray): Boolean {
+		val key = CryptoService.deriveKeyForSalt(password, salt)
+		val record = Record(salt, VerifierMath.computeCheck(key))
+		val saved = save(record)
+		key.fill(0)
+		return saved
+	}
+	/**
 	 * Creates a record with a FRESH salt and returns it with the LIVE derived key.
 	 * Total ownership: the caller must ADOPT the key into the session or ZEROIZE it.
 	 * Returns null when the record could not be persisted; the key is zeroized here in that case.

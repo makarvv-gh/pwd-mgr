@@ -4,6 +4,7 @@ import android.content.Context
 import android.util.Base64
 import android.util.Log
 import androidx.lifecycle.ViewModel
+import com.example.myklyuchik2.data.storage.MasterPasswordVerifier
 import com.example.myklyuchik2.data.storage.SecurePasswordStorage
 import com.example.myklyuchik2.data.storage.SecureStorage
 import com.example.myklyuchik2.data.model.PasswordEntry
@@ -83,6 +84,15 @@ class PasswordRepository private constructor(
 				}
 				val salt = Base64.decode(container.salt, Base64.URL_SAFE or Base64.NO_WRAP)
 				SecureStorage.saveEncryptedWithSalt(currentEntries, newPassword, dataPath, salt)
+				// Keep the one-way verifier in step with the new password. Its salt is unchanged and
+				// equals the container salt, so the record's key stays the vault's key. Only when a
+				// record already exists: a legacy install with no verifier still authenticates through
+				// the stored-password path.
+				val verifier = MasterPasswordVerifier.getInstance(mainViewModel.getContext())
+				val existing = verifier.load()
+				if (existing != null && !verifier.replaceForPassword(newPassword, existing.salt)) {
+					return false
+				}
 			}
 
 			val verifyPassword = getCurrentPassword()
