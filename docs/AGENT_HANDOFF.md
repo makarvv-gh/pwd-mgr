@@ -1,10 +1,9 @@
 # Agent Handoff — pwd-mgr (Android)
 
 - Repo: `C:\Users\vvmak\AndroidStudioProjects\MyKlyuchik2`, branch `extended_ver5`.
-- State as of 2026-12-13: Step 3b-3 + backup hardening + rekey hotfix + session policy commits 1-4
-  (arc COMPLETE, plus three follow-up fixes) merged into `extended_ver5`. Verify CI is green on the
-  tip before new work (`git log --oneline -1`).
-- Tests: **94 JVM + 36 device**, green at merge. CI (`.github/workflows/ci.yml`) runs
+- State as of 2026-12-23: session policy complete; "remove the reversible master password" arc in
+  progress (C1-C2 landed). Verify CI is green on the tip before new work.
+- Tests: **106 JVM + 45 device**, green at merge. CI (`.github/workflows/ci.yml`) runs
   `assembleDebug testDebugUnitTest` only (JVM). Device suite runs locally:
   `.\gradlew.bat :app:connectedDebugAndroidTest` (emulator/device; platform-tools on PATH for manual adb).
 - Shell: PowerShell (no `find`/`grep`; `rm` is not delete — use the file tools).
@@ -170,14 +169,8 @@ Also noted:
 - Startup double derivation (splash probe + loadEntries) — accepted in 3b-3; optimize later.
 
 ## 6. Next task
-The session-policy arc is COMPLETE. Next is a roadmap choice, not a continuation. Candidates:
-1. Stop storing the master password reversibly (large; needs migration + Windows coordination).
-   This is the root issue that makes silent re-unlock possible at all.
-2. Biometric reconciliation, including whether the password-change biometric step-up should exist
-   (it falls back to password-only, so it is not a consistent boundary).
-3. Small deferred UX items from §8 (import retry after re-auth, FAB/snackbar, splash landscape).
-4. Salt-at-setup; CSV export prompt / cleartext-export policy.
-   Human chooses. Do not start unrelated work.
+Verifier arc **C3**: move all vault writers to the session key (EntryViewModel + EntryScreen +
+CsvImportHost + MainViewModel.saveAndPersist). See §9. The one confirmed Reset happens at C5.
 
 ## 7. Working agreements
 - Verify claims against CODE before citing; docs may predate recent steps.
@@ -290,3 +283,58 @@ The session-policy arc is COMPLETE. Next is a roadmap choice, not a continuation
 - CI "could not resolve plugin artifact" with unchanged build config is transient: RE-RUN the job.
 - IDE GitHub OAuth can fail while GitHub is fine; terminal push uses Git Credential Manager. Minimal
   classic PAT scope for this public repo is `public_repo` (+ `workflow` only if editing CI files).
+
+## 9. Remove the reversible master password — in progress (C1-C2 landed)
+
+### Fixed decisions
+- The verifier record owns ONE salt. check = HMAC-SHA256(signKey = key[16..32), fixed INFO).
+  One-way; guessing costs the same 2x100k PBKDF2 as attacking the vault token. Hex fields, no new
+  Base64 outside CryptoService.
+- SETUP CREATES AN EMPTY VAULT with record.salt, so container.salt == record.salt by construction.
+  This is the anti-lockout invariant: a verifier derived from one salt must never meet a vault
+  written with another.
+- NO MIGRATION. One install, disposable Android data, real data in a separate Windows vault. The
+  accepted cost is ONE confirmed Reset + CSV re-import at C5.
+- Container format and KDF stay FROZEN; Windows untouched.
+
+### Landed
+- C1 (additive, nothing wired): MasterPasswordVerifier (record, hex codec, prefs, createAndDerive,
+  deriveAndCheck, replaceForPassword); CryptoService.deriveKeyForSalt; SecureStorage
+  .createEncryptedWithKey + readContainer null guard; LocalVaultReset Step.VERIFIER.
+- C2: verifier splash path (classifyVerifierSplash / classifyVerifierOutcome /
+  deriveAndVerifyWithVerifier) with the legacy table kept byte-identical; SplashScreen uses the
+  verifier when a record exists, else the unchanged stored-password path; setup does a TRANSITIONAL
+  DUAL WRITE (verifier + still stores the password), creates the empty vault with record.salt, and
+  hands the live key to AppNavHost which adopts it via unlockWithKey. All crypto off the UI thread.
+
+### Fixed defects (both found by manual testing, invisible to CI)
+1. changePassword re-encrypted the vault under the new password but never updated the verifier, so
+   after a change NEITHER password worked at splash: new -> check mismatch -> WrongPassword;
+   old -> check matched -> probe failed -> recovery. Fixed by MasterPasswordVerifier
+   .replaceForPassword(newPassword, existing.salt) called after the vault re-encrypt.
+2. Setup registered the derived key for zeroization AFTER markAppInitialized, which can throw;
+   the key would have unwound live. Fixed by moving pendingKey = derivedKey above the marker write.
+
+### Accepted consequences (not bugs)
+- The empty-state pictogram is gone: setup now yields NormalUse instead of NoDataYet, and MainScreen
+  only draws the illustration for NoDataYet. Deferred UI item.
+- Setup/splash password fields clear on rotation: remember, not rememberSaveable. CORRECT BY DESIGN.
+- changePassword has a millisecond crash-between-writes window (vault new, verifier old). Accepted
+  until C4 adds restore-on-failure.
+- File.writeText is non-atomic (pre-existing); deferred.
+- unlockWithKey performs NO verification; callers must hand it only verified keys.
+
+### Remaining
+- C3 writers to the session key: EntryViewModel + EntryScreen + CsvImportHost + MainViewModel.
+- C4 changePassword rewrite with restore-on-failure.
+- C5 CUT the legacy read path, delete SecurePasswordStorage and getDecryptedPassword, stop the dual
+  write. THE ONE CONFIRMED RESET HAPPENS HERE.
+- C6 cleanup: delete saveEncrypted, dead comparators, docs.
+
+### Plan-hygiene rule (learned the hard way)
+Per-commit "fresh / legacy functional" columns are NOT enough. Also ask: does every state-changing
+operation keep ALL artifacts consistent AT THIS COMMIT? Defect 1 was a cross-commit interaction —
+splash moved to the verifier in C2 while changePassword stayed legacy until C4.
+
+### Counts
+106 JVM, 45 device.
