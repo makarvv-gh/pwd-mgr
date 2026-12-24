@@ -10,6 +10,7 @@ import androidx.lifecycle.viewModelScope
 import com.example.myklyuchik2.data.encryption.CryptoService
 import com.example.myklyuchik2.data.model.PasswordEntry
 import com.example.myklyuchik2.data.storage.DataState
+import com.example.myklyuchik2.data.storage.MasterPasswordVerifier
 import com.example.myklyuchik2.data.storage.SecureStorage
 import com.example.myklyuchik2.data.storage.VaultBlockReason
 import com.example.myklyuchik2.R
@@ -200,17 +201,20 @@ class CsvImportHost(private val mainViewModel: MainViewModel) : ViewModel() {
                         return false
                 }
 
-                val decryptedPassword = mainViewModel.getDecryptedPassword().getOrElse {
-                        notifyError(appContext.getString(R.string.vault_write_refused_import))
-                        return false
-                }
-
                 return when (AppInitializer.determineDataState(appContext)) {
                         DataState.FirstTimeUse, DataState.NoDataYet -> {
-                                // Legitimate first-time creation: no vault file exists yet.
-                                val salt = CryptoService.generateSalt()
-                                withContext(Dispatchers.IO) {
-                                        SecureStorage.saveEncryptedWithSalt(entries, decryptedPassword, dataPath, salt)
+                                // Legitimate first-time creation: no vault file exists yet. Reuse the
+                                // verifier's salt when a record exists; generateSalt() is the legacy fallback.
+                                val salt = MasterPasswordVerifier.getInstance(appContext).load()?.salt
+                                        ?: CryptoService.generateSalt()
+                                // A null result is a REFUSAL (no key / locked): nothing was written or blocked.
+                                val ok = mainViewModel.withSessionKey { k ->
+                                        SecureStorage.createEncryptedWithKey(entries, k, dataPath, salt)
+                                        true
+                                }
+                                if (ok == null) {
+                                        notifyError(appContext.getString(R.string.vault_write_refused_import))
+                                        return false
                                 }
                                 AppInitializer.markAppInitialized(appContext)
                                 mainViewModel.saveAndReload(entries)
@@ -237,12 +241,15 @@ class CsvImportHost(private val mainViewModel: MainViewModel) : ViewModel() {
                                         notifyError("Файл данных повреждён: требуется восстановление хранилища")
                                         return false
                                 }
-                                val salt = android.util.Base64.decode(
-                                        container.salt,
-                                        android.util.Base64.URL_SAFE or android.util.Base64.NO_WRAP
-                                )
-                                withContext(Dispatchers.IO) {
-                                        SecureStorage.saveEncryptedWithSalt(newEntries, decryptedPassword, dataPath, salt)
+                                // saveEncryptedWithKey preserves the stored salt itself: no manual decode.
+                                // A null result is a REFUSAL (no key / locked): nothing was written or blocked.
+                                val ok = mainViewModel.withSessionKey { k ->
+                                        SecureStorage.saveEncryptedWithKey(newEntries, k, dataPath)
+                                        true
+                                }
+                                if (ok == null) {
+                                        notifyError(appContext.getString(R.string.vault_write_refused_import))
+                                        return false
                                 }
                                 // Update the SHARED MainViewModel so the visible UI refreshes immediately.
                                 mainViewModel.saveAndReload(newEntries)

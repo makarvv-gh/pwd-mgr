@@ -233,6 +233,22 @@ class MainViewModel private constructor(
 	fun mayWriteVault(): Boolean =
 		VaultOpenTracker.mayWrite(dataPath)
 
+	/**
+	 * Runs [block] with the LIVE session key, or returns null when the session is not Unlocked.
+	 * A lock racing the block surfaces as IllegalStateException from the holder and is treated as a
+	 * REFUSAL, never as a vault-open failure: nothing is blocked, nothing is written.
+	 * The key must never escape [block].
+	 */
+	fun <T> withSessionKey(block: (ByteArray) -> T): T? {
+		val state = VaultSessionProvider.session.state.value
+		if (state !is VaultState.Unlocked) return null
+		return try {
+			state.key.withKey(block)
+		} catch (e: IllegalStateException) {
+			null
+		}
+	}
+
 	/** Refuses a write and reports it; returns true when the caller must stop. */
 	private fun refusedBecauseVaultNotOpen(): Boolean {
 		if (mayWriteVault()) return false
@@ -385,9 +401,9 @@ class MainViewModel private constructor(
 	/**
 	 * Persists [entries] AND publishes them into [uiState].
 	 *
-	 * When the session holds a verified key, the write uses it: no password re-fetch and
-	 * no second PBKDF2 derivation. When it does not (no vault opened yet in this process),
-	 * the previous password path is used unchanged.
+	 * The session key is the ONLY write path: when the session does not hold a verified key the
+	 * write is silently refused (no password fallback). After a lock the user is routed to
+	 * re-authentication, so there is no write to perform.
 	 */
 	private suspend fun saveAndPersist(entries: List<PasswordEntry>) {
 		// Belt and braces: no caller may reach the write primitive while the vault is
@@ -403,11 +419,9 @@ class MainViewModel private constructor(
 					}
 				}
 			} else {
-				val decryptedPassword =
-					SecurePasswordStorage.getInstance(context).decryptPassword() ?: return
-				withContext(Dispatchers.IO) {
-					SecureStorage.saveEncrypted(entries, decryptedPassword, dataPath)
-				}
+				// No session key -> refuse. After a lock the user is routed to re-auth, so there is no
+				// write to perform. Never fall back to a stored password.
+				return
 			}
 		} catch (e: Exception) {
 			// Refusal, a session locked mid-write, or an I/O failure: never crash, never

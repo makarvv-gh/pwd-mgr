@@ -3,8 +3,8 @@ package com.example.myklyuchik2.ui.entry
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.compose.runtime.mutableStateOf
-import android.util.Base64
 import com.example.myklyuchik2.data.model.PasswordEntry
+import com.example.myklyuchik2.data.storage.MasterPasswordVerifier
 import com.example.myklyuchik2.data.storage.SecureStorage
 import com.example.myklyuchik2.data.storage.VaultOpenException
 import com.example.myklyuchik2.utils.Constants
@@ -113,23 +113,17 @@ class EntryViewModel(
 	fun loadEntryForEdit(entryId: String) {
 		viewModelScope.launch {
 			try {
-				// Get decrypted password from MainViewModel
-				val passwordResult = withContext(Dispatchers.IO) {
-					mainViewModel.getDecryptedPassword()
+				// Session key only: a null result is a REFUSAL (no key / locked), NOT a vault-open
+				// failure — nothing is blocked, the user just has to re-authenticate.
+				val entries = mainViewModel.withSessionKey { k ->
+					SecureStorage.loadEncryptedWithKey(dataPath, k)
 				}
-
-				if (passwordResult.isFailure) {
-					_formState.update { it.copy(isLoading = false, error = "Не удалось получить мастер-пароль") }
+				if (entries == null) {
+					_formState.update { it.copy(isLoading = false, error = "Хранилище не открыто") }
 					return@launch
 				}
 
-				val decryptedPassword = passwordResult.getOrNull()!!
-
-				// Load encrypted data
-				val entry = withContext(Dispatchers.IO) {
-					val entries = SecureStorage.loadEncrypted(dataPath, decryptedPassword)
-					entries.find { it.id == entryId }
-				}
+				val entry = entries.find { it.id == entryId }
 
 				if (entry != null) {
 					initEdit(entry) // Заполняем форму найденной записью
@@ -229,7 +223,7 @@ class EntryViewModel(
 	}
 
 	// Сохранение записи
-	fun saveEntry(entry: PasswordEntry, masterPassword: String) {
+	fun saveEntry(entry: PasswordEntry) {
 		viewModelScope.launch {
 			try {
 				// Валидация обязательных полей
@@ -285,11 +279,11 @@ class EntryViewModel(
 					DataState.FirstTimeUse, DataState.NoDataYet -> {
 						// Create new data file (NoDataYet: app was initialized via
 						// master-password setup but no entries were saved yet)
-						saveEntryWithNewDataFile(entry, masterPassword)
+						saveEntryWithNewDataFile(entry)
 					}
 					DataState.NormalUse -> {
 						// Append to existing data file or update existing entry
-						appendEntryToExistingFile(entry, masterPassword)
+						appendEntryToExistingFile(entry)
 					}
 				}
 			} catch (e: Exception) {
@@ -303,43 +297,50 @@ class EntryViewModel(
 		}
 	}
 
-	private suspend fun appendEntryToExistingFile(entry: PasswordEntry, masterPassword: String) {
+	private suspend fun appendEntryToExistingFile(entry: PasswordEntry) {
 		val context = mainViewModel.getContext()
 		val dataFile = File(context.filesDir, "passwords.enc")
+		val dataPath = dataFile.absolutePath
 
 		try {
-			// Load existing entries
-			val existingEntries = SecureStorage.loadEncrypted(dataFile.absolutePath, masterPassword)
+			// Read and write inside ONE session-key block: saveEncryptedWithKey preserves the
+			// stored salt itself, so no manual salt decode is needed (and none is allowed here).
+			// A null result is a REFUSAL (no key / locked): nothing was written or blocked.
+			val ok = mainViewModel.withSessionKey { k ->
+				val existingEntries = SecureStorage.loadEncryptedWithKey(dataPath, k)
 
-			// Determine if we're in CREATE or EDIT mode
-			val isEditMode = entry.id.isNotBlank() && existingEntries.any { it.id == entry.id }
+				// Determine if we're in CREATE or EDIT mode
+				val isEditMode = entry.id.isNotBlank() && existingEntries.any { it.id == entry.id }
 
-			val updatedEntries = if (isEditMode) {
-				// Update existing entry: retain createdAt, update updatedAt
-				existingEntries.map {
-					if (it.id == entry.id) {
-						entry.copy()
-					} else {
-						it
+				val updatedEntries = if (isEditMode) {
+					// Update existing entry: retain createdAt, update updatedAt
+					existingEntries.map {
+						if (it.id == entry.id) {
+							entry.copy()
+						} else {
+							it
+						}
 					}
+				} else {
+					// Create new entry: set both dates
+					existingEntries + entry.copy()
 				}
-			} else {
-				// Create new entry: set both dates
-				existingEntries + entry.copy()
+
+				// Save updated entries (the container salt stays unchanged)
+				SecureStorage.saveEncryptedWithKey(updatedEntries, k, dataPath)
+
+				mainViewModel.saveAndReload(updatedEntries)
+				true
 			}
-
-			// Save updated entries
-			val salt = SecureStorage.readContainer(dataFile.absolutePath).salt
-			val decodedSalt = Base64.decode(salt, Base64.URL_SAFE or Base64.NO_WRAP)
-
-			SecureStorage.saveEncryptedWithSalt(
-				entries = updatedEntries,
-				masterPassword = masterPassword,
-				outputFile = dataFile.absolutePath,
-				salt = decodedSalt
-			)
-
-			mainViewModel.saveAndReload(updatedEntries)
+			if (ok == null) {
+				_formState.update {
+					it.copy(
+						isLoading = false,
+						error = context.getString(R.string.vault_write_refused_save)
+					)
+				}
+				return
+			}
 			_formState.update { it.copy(isLoading = false) }
 
 		} catch (e: Exception) {
@@ -351,26 +352,35 @@ class EntryViewModel(
 			}
 		}
 	}
-	private suspend fun saveEntryWithNewDataFile(entry: PasswordEntry, masterPassword: String) {
+	private suspend fun saveEntryWithNewDataFile(entry: PasswordEntry) {
 		val context = mainViewModel.getContext()
 		val dataFile = File(context.filesDir, "passwords.enc")
+		val dataPath = dataFile.absolutePath
 
 		try {
-			// Generate new salt
-			val salt = CryptoService.generateSalt()
-
 			// Create new list with entry, set both dates
 			val updatedEntry = entry.copy(
 				id = entry.id.ifBlank { UUID.randomUUID().toString() }
 			)
 
-			// Save encrypted data
-			SecureStorage.saveEncryptedWithSalt(
-				entries = listOf(updatedEntry),
-				masterPassword = masterPassword,
-				outputFile = dataFile.absolutePath,
-				salt = salt
-			)
+			// Reuse the verifier's salt when a record exists; a freshly generated one is the
+			// legacy fallback for installs without a verifier record.
+			val salt = MasterPasswordVerifier.getInstance(mainViewModel.getContext()).load()?.salt
+				?: CryptoService.generateSalt()
+			// A null result is a REFUSAL (no key / locked): nothing was written or blocked.
+			val ok = mainViewModel.withSessionKey { k ->
+				SecureStorage.createEncryptedWithKey(listOf(updatedEntry), k, dataPath, salt)
+				true
+			}
+			if (ok == null) {
+				_formState.update {
+					it.copy(
+						isLoading = false,
+						error = context.getString(R.string.vault_write_refused_save)
+					)
+				}
+				return
+			}
 
 			// Mark app as initialized
 			AppInitializer.markAppInitialized(context)

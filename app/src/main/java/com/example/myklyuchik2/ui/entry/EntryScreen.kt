@@ -90,21 +90,15 @@ fun EntryScreen(
 				onSave = {
 					val dataPath = dataFile.absolutePath
 					viewModel.viewModelScope.launch {
-						mainViewModel.getDecryptedPassword().onSuccess { decryptedPassword ->
-							val entry = viewModel.formState.value.toPasswordEntry()
-							viewModel.saveEntry(entry, decryptedPassword)
-							focusManager.clearFocus()
-							//if (state.error == null) {
-							if (state.isValid()) {
-								onSaved()
-							}else {
-								// ✅ Show dialog instead of navigating
-								viewModel.showErrorDialog()
-							}
-						}.onFailure { error ->
-							viewModel.updateFormState {
-								it.copy(error = "Не удалось получить мастер-пароль: ${error.message}")
-							}
+						val entry = viewModel.formState.value.toPasswordEntry()
+						viewModel.saveEntry(entry)
+						focusManager.clearFocus()
+						//if (state.error == null) {
+						if (state.isValid()) {
+							onSaved()
+						}else {
+							// ✅ Show dialog instead of navigating
+							viewModel.showErrorDialog()
 						}
 					}
 				},
