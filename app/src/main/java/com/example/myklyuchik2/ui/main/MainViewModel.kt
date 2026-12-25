@@ -8,10 +8,8 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.myklyuchik2.data.model.PasswordEntry
 import com.example.myklyuchik2.data.storage.LocalVaultReset
-import com.example.myklyuchik2.data.storage.SecurePasswordStorage
 import com.example.myklyuchik2.data.storage.SecureStorage
 import com.example.myklyuchik2.data.storage.VaultBlockReason
-import com.example.myklyuchik2.data.storage.VaultOpenException
 import com.example.myklyuchik2.data.storage.VaultOpenState
 import com.example.myklyuchik2.data.storage.VaultWriteGuard
 import com.example.myklyuchik2.data.storage.VaultOpenTracker
@@ -137,50 +135,9 @@ class MainViewModel private constructor(
 				return@launch
 			}
 
-			val decryptedPassword = try {
-				SecurePasswordStorage.getInstance(context).decryptPassword()
-			} catch (e: Exception) {
-				null
-			}
-			if (decryptedPassword == null) {
-				// The stored master password cannot be retrieved, so the existing vault
-				// cannot be opened: fail closed instead of showing an empty vault. No key can
-				// exist for it either: make sure the session holds no stale one.
-				blockVault(VaultBlockReason.OPEN_FAILED)
-				VaultSessionProvider.session.lock(LockReason.INVALIDATED)
-				return@launch
-			}
-
-			try {
-				// Step 3b-1: derive the combined key ONCE from the container salt and open
-				// the vault through the key-based path, then hand the verified key to the
-				// session. The password-based wrapper derives exactly the same key, so this
-				// changes no behaviour — it only captures custody. Salt decoding stays inside
-				// CryptoService (session/* must not touch Base64).
-				val containerFields = SecureStorage.readContainer(dataPath)
-				val container = CryptoService.EncryptedContainer(
-					containerFields.salt,
-					containerFields.encrypted_data
-				)
-				val combinedKey = CryptoService.deriveKeyForContainer(container, decryptedPassword)
-				val entries = SecureStorage.loadEncryptedWithKey(dataPath, combinedKey)
-				// The token HMAC verified against this key, so the vault is genuinely open:
-				// publish Unlocked BEFORE marking Opened, mirroring "opened => key held".
-				VaultSessionProvider.session.onUnlocked(combinedKey, UnlockMethod.MASTER_PASSWORD)
-				val adopted = VaultSessionProvider.session.state.value
-				if (adopted is VaultState.Unlocked) {
-					publishIfStillCurrent(entries, adopted)
-				} else {
-					_uiState.update { it.copy(isLoading = false) }
-				}
-			} catch (e: VaultOpenException) {
-				blockVault(VaultBlockReason.OPEN_FAILED)
-				VaultSessionProvider.session.lock(LockReason.INVALIDATED)
-			} catch (e: Exception) {
-				// Unexpected I/O or crypto failure on an EXISTING vault: still fail closed.
-				blockVault(VaultBlockReason.OPEN_FAILED)
-				VaultSessionProvider.session.lock(LockReason.INVALIDATED)
-			}
+			// No session key: nothing to load with. Splash owns authentication; there is no
+			// stored-password fallback. Clear the spinner so the UI can never hang here.
+			_uiState.update { it.copy(isLoading = false) }
 		}
 	}
 
@@ -557,26 +514,6 @@ class MainViewModel private constructor(
 		_events.send(UiEvent.ShowSuccess(message))
 	}
 
-	suspend fun getDecryptedPassword(): Result<String> {
-		// While the vault is blocked no caller may obtain the key material: this is the
-		// single choke point that starves every downstream read/write path.
-		if (VaultOpenTracker.isBlocked) {
-			return Result.failure(VaultOpenException())
-		}
-		// A locked session must not hand out the master password while a vault exists: a caller
-		// could re-derive a key behind the session's back. The no-file case stays allowed (first
-		// entry after setup or reset), mirroring the write guard's NotOpened+absent rule.
-		if (VaultSessionProvider.session.state.value !is VaultState.Unlocked && File(dataPath).exists()) {
-			return Result.failure(VaultOpenException())
-		}
-		val storage = SecurePasswordStorage.getInstance(context)
-		return try {
-			val decryptedPassword = storage.decryptPassword() ?: throw Exception("Password decryption failed")
-			Result.success(decryptedPassword)
-		} catch (e: Exception) {
-			Result.failure(e)
-		}
-	}
 	fun getContext(): Context = context
 	// Factory для создания ViewModel с параметрами
 	class Factory(

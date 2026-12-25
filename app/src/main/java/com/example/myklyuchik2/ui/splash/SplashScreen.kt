@@ -20,7 +20,6 @@ import androidx.lifecycle.LifecycleOwner
 import kotlinx.coroutines.CoroutineScope
 import com.example.myklyuchik2.R
 import com.example.myklyuchik2.data.storage.MasterPasswordVerifier
-import com.example.myklyuchik2.data.storage.SecurePasswordStorage
 import com.example.myklyuchik2.ui.theme.MyKlyuchikTheme
 import com.example.myklyuchik2.utils.Constants
 import kotlinx.coroutines.Dispatchers
@@ -135,16 +134,14 @@ private fun launchAndAuthenticate(
 				val vaultPath = File(context.filesDir, "passwords.enc").absolutePath
 				val verifier = MasterPasswordVerifier.getInstance(context)
 				val record = verifier.load()
-				val result = if (record != null) {
-					deriveAndVerifyWithVerifier(password, vaultPath) {
+				val result = when {
+					password.isBlank() -> SplashOutcome.WrongPassword
+					// No verifier record: nothing can authorise opening this install. The recovery
+					// screen owns it, and only a confirmed Reset returns the app to first use.
+					record == null -> SplashOutcome.VaultUnopenable
+					else -> deriveAndVerifyWithVerifier(password, vaultPath) {
 						verifier.deriveAndCheck(password, record)
 					}
-				} else {
-					// Legacy install: no verifier yet. Unchanged stored-password path.
-					val stored = runCatching {
-						SecurePasswordStorage.getInstance(context).decryptPassword()
-					}.getOrNull()
-					deriveAndVerify(password, stored, vaultPath)
 				}
 				if (result is SplashOutcome.Unlocked) pendingKey = result.key
 				result

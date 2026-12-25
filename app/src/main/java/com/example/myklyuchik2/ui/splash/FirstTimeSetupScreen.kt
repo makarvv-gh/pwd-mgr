@@ -16,7 +16,6 @@ import androidx.compose.ui.unit.sp
 import com.example.myklyuchik2.R
 import com.example.myklyuchik2.ui.theme.MyKlyuchikTheme
 import com.example.myklyuchik2.data.storage.MasterPasswordVerifier
-import com.example.myklyuchik2.data.storage.SecurePasswordStorage
 import com.example.myklyuchik2.data.storage.SecureStorage
 import com.example.myklyuchik2.utils.AppInitializer
 import androidx.compose.ui.platform.LocalContext
@@ -32,9 +31,8 @@ import java.io.File
  * creation onward, so the key derived at unlock time is the same key that opened the vault written
  * at setup time (the anti-lockout invariant).
  *
- * The master password is still stored via [SecurePasswordStorage.initializeWithPassword] ONLY as a
- * transitional measure until the writers move to the session key; that dual write is removed in a
- * later commit.
+ * Setup stores ONLY the one-way verifier record: no reversible copy of the master password is kept
+ * anywhere, and the empty vault is created with the record's salt.
  *
  * [onPasswordCreated] receives the LIVE 32-byte combined key on success (ownership transfers to the
  * host, which must adopt it or zeroize it) and null when the setup could not be completed. All
@@ -151,15 +149,6 @@ fun FirstTimeSetupScreen(
                                     return@withContext null
                                 }
                                 val (record, derivedKey) = created
-                                // (b) DUAL WRITE (transitional, removed once the writers use the
-                                // session key): keep the reversible stored password working too.
-                                val passwordStored = SecurePasswordStorage.getInstance(context)
-                                    .initializeWithPassword(typed)
-                                if (!passwordStored) {
-                                    verifier.clear()
-                                    derivedKey.fill(0)
-                                    return@withContext null
-                                }
                                 // (c) First vault write, using the RECORD's salt so the container salt
                                 // and the verifier salt are the same bytes for the install's lifetime.
                                 val vaultPath = File(context.filesDir, "passwords.enc").absolutePath
@@ -172,7 +161,6 @@ fun FirstTimeSetupScreen(
                                     )
                                 } catch (e: Exception) {
                                     verifier.clear()
-                                    SecurePasswordStorage.getInstance(context).resetStoredPassword()
                                     derivedKey.fill(0)
                                     return@withContext null
                                 }
