@@ -14,10 +14,10 @@ import java.io.File
  * vault-recovery screen (see `MainViewModel.confirmVaultReset`) — never as an
  * implicit "repair" of a vault that merely failed to open.
  *
- * Nothing here regenerates keys: after the vault, the install marker, the stored
- * password and the one-way master-password verifier record are gone, the existing
- * first-time-setup path lazily creates a fresh non-auth-bound key under the same
- * alias and a fresh verifier salt.
+ * Nothing here regenerates keys: reset deletes the vault file, the install marker and
+ * the one-way master-password verifier record. There is no AndroidKeyStore key and no
+ * stored (recoverable) master password any more — the verifier is one-way only. The
+ * first-time-setup path afterwards creates a fresh verifier salt and an empty vault.
  */
 object LocalVaultReset {
 
@@ -25,14 +25,13 @@ object LocalVaultReset {
 	private const val DATA_FILE_NAME = "passwords.enc"
 
 	/** Which step failed. Used for a safe, secret-free error message only. */
-	enum class Step { VAULT_FILE, INSTALL_MARKER, STORED_PASSWORD, VERIFIER }
+	enum class Step { VAULT_FILE, INSTALL_MARKER, VERIFIER }
 
 	data class Result(val success: Boolean, val failedStep: Step? = null)
 
 	/**
-	 * Deletes, in this order: `filesDir/passwords.enc`, the install marker, the stored
-	 * master password (prefs + AndroidKeyStore alias) and the one-way master-password
-	 * verifier record (its own prefs file).
+	 * Deletes, in this order: `filesDir/passwords.enc`, the install marker and the one-way
+	 * master-password verifier record (its own prefs file).
 	 *
 	 * The caller is responsible for clearing the in-memory state afterwards
 	 * (`MainViewModel` resets its `UiState`, including the entry lists and the
@@ -64,15 +63,7 @@ object LocalVaultReset {
 			return@withContext Result(false, Step.INSTALL_MARKER)
 		}
 
-		// 3. The stored master password: prefs are cleared before the key alias is
-		// deleted, so no ciphertext is left behind pointing at the removed key.
-		val storedPasswordCleared =
-			SecurePasswordStorage.getInstance(appContext).resetStoredPassword()
-		if (!storedPasswordCleared) {
-			return@withContext Result(false, Step.STORED_PASSWORD)
-		}
-
-		// 4. The one-way master-password verifier record. Cleared last so a partial failure still
+		// 3. The one-way master-password verifier record. Cleared last so a partial failure still
 		// leaves the app in a first-use state: the vault and marker are already gone.
 		val verifierCleared = MasterPasswordVerifier.getInstance(appContext).clear()
 		if (!verifierCleared) {

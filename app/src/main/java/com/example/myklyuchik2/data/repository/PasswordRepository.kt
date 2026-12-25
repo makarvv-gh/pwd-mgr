@@ -5,7 +5,6 @@ import android.util.Log
 import androidx.lifecycle.ViewModel
 import com.example.myklyuchik2.data.encryption.CryptoService
 import com.example.myklyuchik2.data.storage.MasterPasswordVerifier
-import com.example.myklyuchik2.data.storage.SecurePasswordStorage
 import com.example.myklyuchik2.data.storage.SecureStorage
 import com.example.myklyuchik2.data.storage.VaultOpenException
 import com.example.myklyuchik2.data.model.PasswordEntry
@@ -35,10 +34,6 @@ class PasswordRepository private constructor(
 			}
 		}
 	}
-
-	private val securePasswordStorage = SecurePasswordStorage.getInstance(context)
-
-	suspend fun isPasswordSet(): Boolean = securePasswordStorage.isPasswordSet()
 
 	/**
 	 * Changes the master password by rekeying the vault under the SAME salt, then updating the
