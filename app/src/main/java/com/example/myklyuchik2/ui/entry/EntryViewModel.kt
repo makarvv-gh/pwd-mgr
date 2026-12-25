@@ -115,8 +115,10 @@ class EntryViewModel(
 			try {
 				// Session key only: a null result is a REFUSAL (no key / locked), NOT a vault-open
 				// failure — nothing is blocked, the user just has to re-authenticate.
-				val entries = mainViewModel.withSessionKey { k ->
-					SecureStorage.loadEncryptedWithKey(dataPath, k)
+				val entries = withContext(Dispatchers.IO) {
+					mainViewModel.withSessionKey { k ->
+						SecureStorage.loadEncryptedWithKey(dataPath, k)
+					}
 				}
 				if (entries == null) {
 					_formState.update { it.copy(isLoading = false, error = "Хранилище не открыто") }
@@ -303,36 +305,22 @@ class EntryViewModel(
 		val dataPath = dataFile.absolutePath
 
 		try {
-			// Read and write inside ONE session-key block: saveEncryptedWithKey preserves the
-			// stored salt itself, so no manual salt decode is needed (and none is allowed here).
-			// A null result is a REFUSAL (no key / locked): nothing was written or blocked.
-			val ok = mainViewModel.withSessionKey { k ->
-				val existingEntries = SecureStorage.loadEncryptedWithKey(dataPath, k)
-
-				// Determine if we're in CREATE or EDIT mode
-				val isEditMode = entry.id.isNotBlank() && existingEntries.any { it.id == entry.id }
-
-				val updatedEntries = if (isEditMode) {
-					// Update existing entry: retain createdAt, update updatedAt
-					existingEntries.map {
-						if (it.id == entry.id) {
-							entry.copy()
-						} else {
-							it
-						}
+			// Read and write inside ONE session-key block. The block must NOT suspend: withKey holds
+			// the holder's monitor, so a suspension inside it would block the lock path.
+			val updatedEntries = withContext(Dispatchers.IO) {
+				mainViewModel.withSessionKey { k ->
+					val existingEntries = SecureStorage.loadEncryptedWithKey(dataPath, k)
+					val isEditMode = entry.id.isNotBlank() && existingEntries.any { it.id == entry.id }
+					val updated = if (isEditMode) {
+						existingEntries.map { if (it.id == entry.id) entry.copy() else it }
+					} else {
+						existingEntries + entry.copy()
 					}
-				} else {
-					// Create new entry: set both dates
-					existingEntries + entry.copy()
+					SecureStorage.saveEncryptedWithKey(updated, k, dataPath)
+					updated
 				}
-
-				// Save updated entries (the container salt stays unchanged)
-				SecureStorage.saveEncryptedWithKey(updatedEntries, k, dataPath)
-
-				mainViewModel.saveAndReload(updatedEntries)
-				true
 			}
-			if (ok == null) {
+			if (updatedEntries == null) {
 				_formState.update {
 					it.copy(
 						isLoading = false,
@@ -341,6 +329,7 @@ class EntryViewModel(
 				}
 				return
 			}
+			mainViewModel.saveAndReload(updatedEntries)
 			_formState.update { it.copy(isLoading = false) }
 
 		} catch (e: Exception) {
@@ -368,9 +357,11 @@ class EntryViewModel(
 			val salt = MasterPasswordVerifier.getInstance(mainViewModel.getContext()).load()?.salt
 				?: CryptoService.generateSalt()
 			// A null result is a REFUSAL (no key / locked): nothing was written or blocked.
-			val ok = mainViewModel.withSessionKey { k ->
-				SecureStorage.createEncryptedWithKey(listOf(updatedEntry), k, dataPath, salt)
-				true
+			val ok = withContext(Dispatchers.IO) {
+				mainViewModel.withSessionKey { k ->
+					SecureStorage.createEncryptedWithKey(listOf(updatedEntry), k, dataPath, salt)
+					true
+				}
 			}
 			if (ok == null) {
 				_formState.update {

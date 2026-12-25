@@ -208,9 +208,11 @@ class CsvImportHost(private val mainViewModel: MainViewModel) : ViewModel() {
                                 val salt = MasterPasswordVerifier.getInstance(appContext).load()?.salt
                                         ?: CryptoService.generateSalt()
                                 // A null result is a REFUSAL (no key / locked): nothing was written or blocked.
-                                val ok = mainViewModel.withSessionKey { k ->
-                                        SecureStorage.createEncryptedWithKey(entries, k, dataPath, salt)
-                                        true
+                                val ok = withContext(Dispatchers.IO) {
+                                        mainViewModel.withSessionKey { k ->
+                                                SecureStorage.createEncryptedWithKey(entries, k, dataPath, salt)
+                                                true
+                                        }
                                 }
                                 if (ok == null) {
                                         notifyError(appContext.getString(R.string.vault_write_refused_import))
@@ -243,9 +245,11 @@ class CsvImportHost(private val mainViewModel: MainViewModel) : ViewModel() {
                                 }
                                 // saveEncryptedWithKey preserves the stored salt itself: no manual decode.
                                 // A null result is a REFUSAL (no key / locked): nothing was written or blocked.
-                                val ok = mainViewModel.withSessionKey { k ->
-                                        SecureStorage.saveEncryptedWithKey(newEntries, k, dataPath)
-                                        true
+                                val ok = withContext(Dispatchers.IO) {
+                                        mainViewModel.withSessionKey { k ->
+                                                SecureStorage.saveEncryptedWithKey(newEntries, k, dataPath)
+                                                true
+                                        }
                                 }
                                 if (ok == null) {
                                         notifyError(appContext.getString(R.string.vault_write_refused_import))
