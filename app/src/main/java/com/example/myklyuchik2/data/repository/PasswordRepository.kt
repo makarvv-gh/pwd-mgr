@@ -110,31 +110,30 @@ class PasswordRepository private constructor(
 				val derivedNewKey = CryptoService.deriveKeyForSalt(newPassword, record.salt) // SAME salt
 				newKey = derivedNewKey
 
-				if (vaultExists) {
-					SecureStorage.saveEncryptedWithKey(entries, derivedNewKey, dataPath)
-					// VERIFY the write before touching the verifier: this is what makes
-					// adopting a key sound.
-					SecureStorage.loadEncryptedWithKey(dataPath, derivedNewKey)
+				// Any failure in the write, the read-back or the verifier write would leave the pair
+				// disagreeing. The read-back exists to catch a bad (possibly partial) write, so it must
+				// trigger the same rollback rather than leave the damaged file in place.
+				var ok = false
+				try {
+					if (vaultExists) {
+						SecureStorage.saveEncryptedWithKey(entries, derivedNewKey, dataPath)
+						SecureStorage.loadEncryptedWithKey(dataPath, derivedNewKey)
+					}
+					ok = verifier.replaceForPassword(newPassword, record.salt)
+				} catch (e: Exception) {
+					ok = false
 				}
 
-				if (!verifier.replaceForPassword(newPassword, record.salt)) {
-					// RESTORE-ON-FAILURE: the vault is already under the new key while the record
-					// still checks the old one. Roll the vault back with the old key, which is
-					// still live in scope.
-					if (vaultExists) {
-						try {
-							SecureStorage.saveEncryptedWithKey(entries, derivedOldKey, dataPath)
-						} catch (e: Exception) {
-							// Both artifacts now disagree and cannot be reconciled: hand the
-							// situation to the recovery screen rather than leaving a mismatched
-							// pair writable.
-							mainViewModel.markVaultBlocked(VaultBlockReason.OPEN_FAILED)
-						}
+				if (!ok && vaultExists) {
+					// RESTORE-ON-FAILURE: rewrite the vault with the still-live old key.
+					try {
+						SecureStorage.saveEncryptedWithKey(entries, derivedOldKey, dataPath)
+					} catch (e: Exception) {
+						// Unreconcilable: hand the situation to the recovery screen.
+						mainViewModel.markVaultBlocked(VaultBlockReason.OPEN_FAILED)
 					}
-					false
-				} else {
-					true
 				}
+				ok
 			}
 			return rekeyed
 		} catch (e: VaultOpenException) {
