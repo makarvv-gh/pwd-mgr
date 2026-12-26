@@ -1,7 +1,7 @@
 # Agent Handoff — pwd-mgr (Android)
 
 - Repo: `C:\Users\vvmak\AndroidStudioProjects\MyKlyuchik2`, branch `extended_ver5`.
-- State as of 2026-12-26: session policy complete; "remove the reversible master password" arc
+- State as of 2026-12-27: session policy complete; "remove the reversible master password" arc
   COMPLETE through C6a (C6b housekeeping deferred, fully specified in §9). Verify CI is green on the
   tip before new work.
 - Tests: **106 JVM + 45 device**, green at merge. CI (`.github/workflows/ci.yml`) runs
