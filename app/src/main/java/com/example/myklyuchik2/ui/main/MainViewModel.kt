@@ -82,14 +82,12 @@ class MainViewModel private constructor(
 		File(context.filesDir, "temp.json").absolutePath
 	}
 
-	init {
-		// NOTE: loadEntries() is deliberately NOT called here. The singleton is
-		// created eagerly by AppNavHost before the master password has been
-		// entered/verified; loading at construction time set isLoading = true
-		// and then bailed out early (decryptPassword() returns null before
-		// authentication / on first use), leaving the spinner running forever.
-		// Loading is triggered explicitly from MainScreen when it becomes visible.
-	}
+	// NOTE: loadEntries() is deliberately NOT called here. The singleton is
+	// created eagerly by AppNavHost before splash has verified the typed
+	// password and adopted the session key; loading at construction time
+	// would run with no key held. Loading is triggered explicitly from
+	// MainScreen when it becomes visible, and the no-key path in
+	// loadEntries() clears isLoading so the UI can never hang on a spinner.
 
 	fun loadEntries() {
 		if (!LoadGate.mayAttemptLoad(
@@ -391,7 +389,7 @@ class MainViewModel private constructor(
 
 	/**
 	 * State-only refresh of [uiState]. The CSV import path persists the file
-	 * itself (SecureStorage.saveEncryptedWithSalt, preserving the container salt),
+	 * itself (SecureStorage.saveEncryptedWithKey, preserving the container salt),
 	 * then calls this — previously saveAndReload also re-wrote the file with a
 	 * different scheme, clobbering the freshly imported data.
 	 */

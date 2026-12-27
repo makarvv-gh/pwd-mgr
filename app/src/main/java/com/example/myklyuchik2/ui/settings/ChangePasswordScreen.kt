@@ -1,7 +1,6 @@
 package com.example.myklyuchik2.ui.settings
 
 import com.example.myklyuchik2.ui.theme.MyKlyuchikTheme
-import android.util.Base64
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
@@ -31,13 +30,7 @@ import com.example.myklyuchik2.BiometricAuthManager
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import android.security.keystore.KeyProperties
-import android.security.keystore.KeyGenParameterSpec
-import android.os.Build
 import android.util.Log
-import javax.crypto.Cipher
-import javax.crypto.SecretKey
-import javax.crypto.spec.GCMParameterSpec
 import androidx.biometric.BiometricPrompt
 import androidx.biometric.BiometricManager
 import androidx.core.content.ContextCompat

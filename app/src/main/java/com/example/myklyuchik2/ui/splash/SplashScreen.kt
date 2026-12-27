@@ -152,7 +152,6 @@ private fun launchAndAuthenticate(
 					pendingKey = null // ownership passes to the host, which adopts or zeroizes it
 					onAuthenticated(outcome.key)
 				}
-				SplashOutcome.NoVault -> onAuthenticated(null)
 				SplashOutcome.WrongPassword -> setIsError(true)
 				SplashOutcome.VaultUnopenable -> onVaultUnopenable()
 			}

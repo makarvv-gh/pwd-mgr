@@ -160,8 +160,9 @@ class CryptoDeviceVectorsTest {
 
 	/**
 	 * Container-JSON round trip through the real storage layer: write, read back the same
-	 * entries, then re-save through the legacy `saveEncrypted` path and confirm it reuses
-	 * the container salt instead of rotating it (a rotation would strand the key).
+	 * entries, then re-save through `saveEncryptedWithKey` (which reads the container salt
+	 * internally) and confirm it reuses the salt instead of rotating it (a rotation would
+	 * strand the key).
 	 */
 	@Test
 	fun containerJsonRoundTripsThroughSecureStorageAndKeepsItsSalt() {
@@ -180,11 +181,16 @@ class CryptoDeviceVectorsTest {
 			SecureStorage.loadEncrypted(vault.absolutePath, password)
 		)
 
-		SecureStorage.saveEncrypted(entries, password, vault.absolutePath)
+		val c = SecureStorage.readContainer(vault.absolutePath)
+		val key = CryptoService.deriveKeyForContainer(
+			CryptoService.EncryptedContainer(c.salt, c.encrypted_data), password
+		)
+		SecureStorage.saveEncryptedWithKey(entries, key, vault.absolutePath)
+		key.fill(0)
 
 		assertEquals(
-			"legacy re-save must keep the container salt",
-			firstSaltField,
+			"key re-save must keep the frozen container salt",
+			goldenSaltB64,
 			SecureStorage.readContainer(vault.absolutePath).salt
 		)
 		assertEquals(entries, SecureStorage.loadEncrypted(vault.absolutePath, password))

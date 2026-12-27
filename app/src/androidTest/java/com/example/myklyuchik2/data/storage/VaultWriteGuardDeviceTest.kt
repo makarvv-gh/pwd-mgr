@@ -35,7 +35,7 @@ class VaultWriteGuardDeviceTest {
 		assertArrayEquals(before, File(path).readBytes())
 	}
 
-	@Test fun blockedRefuses_saveEncrypted_delegation() {
+	@Test fun blockedRefuses_saveEncryptedWithKey() {
 		val path = freshPath("guard_deleg.enc")
 		File(path).delete()
 		VaultOpenTracker.setForTesting(VaultOpenState.Opened)
@@ -43,7 +43,7 @@ class VaultWriteGuardDeviceTest {
 		val before = File(path).readBytes()
 		VaultOpenTracker.setForTesting(VaultOpenState.Blocked(VaultBlockReason.OPEN_FAILED))
 		assertThrows(VaultWriteRefusedException::class.java) {
-			SecureStorage.saveEncrypted(emptyList(), "pw", path)
+			SecureStorage.saveEncryptedWithKey(emptyList(), ByteArray(32), path)
 		}
 		assertArrayEquals(before, File(path).readBytes())
 	}

@@ -66,19 +66,6 @@ object SecureStorage {
 		File(outputFile).writeText(gson.toJson(container))
 	}
 
-	// Existing saveEncrypted method modified to use the new method
-	fun saveEncrypted(
-		entries: List<PasswordEntry>,
-		masterPassword: String,
-		outputFile: String
-	) {
-		val stored = readContainer(outputFile)
-		val salt = CryptoService.saltOf(
-			CryptoService.EncryptedContainer(stored.salt, stored.encrypted_data)
-		)
-		saveEncryptedWithSalt(entries, masterPassword, outputFile, salt)
-	}
-
 	/**
 	 * Loads the entries of the vault at [inputFile] using [masterPassword].
 	 *
