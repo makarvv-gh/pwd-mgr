@@ -15,7 +15,7 @@ import org.junit.runner.RunWith
 
 /**
  * On-device coverage for [MasterPasswordVerifier]: the prefs round-trip, the clear path and the
- * one-derivation check. Uses its own prefs file only — never SecurePasswordStorage or the vault.
+ * one-derivation check. Uses its own prefs file only — never the real vault.
  */
 @RunWith(AndroidJUnit4::class)
 class MasterPasswordVerifierDeviceTest {

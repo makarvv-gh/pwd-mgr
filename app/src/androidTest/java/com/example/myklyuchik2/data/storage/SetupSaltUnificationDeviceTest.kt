@@ -19,9 +19,8 @@ import java.io.File
  * the same bytes for the install's lifetime. That equality is the anti-lockout invariant — without
  * it the key derived at unlock time would not be the key that opened the vault written at setup.
  *
- * Every file lives in cacheDir under its own name; the real filesDir/passwords.enc,
- * SecurePasswordStorage and VaultSessionProvider are never touched. The write gate is reset before
- * and after every test.
+ * Every file lives in cacheDir under its own name; the real filesDir/passwords.enc and
+ * VaultSessionProvider are never touched. The write gate is reset before and after every test.
  */
 @RunWith(AndroidJUnit4::class)
 class SetupSaltUnificationDeviceTest {

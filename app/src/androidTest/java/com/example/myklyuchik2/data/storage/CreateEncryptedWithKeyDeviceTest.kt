@@ -17,8 +17,8 @@ import java.io.File
 /**
  * On-device coverage for the FIRST-WRITE path [SecureStorage.createEncryptedWithKey]: it obeys the
  * write gate, and the container it produces is readable by BOTH existing loaders, which proves the
- * on-disk format did not change. Every file lives in cacheDir; the real vault, SecurePasswordStorage
- * and VaultSessionProvider are never touched.
+ * on-disk format did not change. Every file lives in cacheDir; the real vault and
+ * VaultSessionProvider are never touched.
  */
 @RunWith(AndroidJUnit4::class)
 class CreateEncryptedWithKeyDeviceTest {

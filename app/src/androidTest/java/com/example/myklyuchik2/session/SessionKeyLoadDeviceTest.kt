@@ -27,7 +27,7 @@ import java.io.File
  * while a zeroized key on an existing vault throws VaultOpenException.
  *
  * Session/storage level only: a LOCAL [VaultSession] over temp files in cacheDir. Never
- * VaultSessionProvider, SecurePasswordStorage, MainViewModel or the real filesDir/passwords.enc.
+ * VaultSessionProvider, MainViewModel or the real filesDir/passwords.enc.
  */
 @RunWith(AndroidJUnit4::class)
 class SessionKeyLoadDeviceTest {

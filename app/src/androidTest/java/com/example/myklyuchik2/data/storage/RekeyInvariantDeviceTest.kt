@@ -21,7 +21,7 @@ import java.io.File
  * VERIFIES the supplied key: a stale old key is refused, which is exactly the check that lets
  * MainViewModel.rekeyAfterPasswordChange refuse to adopt a bad key instead of leaving it live.
  *
- * Never touches MainViewModel, the real vault, SecurePasswordStorage or VaultSessionProvider.
+ * Never touches MainViewModel, the real vault or VaultSessionProvider.
  */
 @RunWith(AndroidJUnit4::class)
 class RekeyInvariantDeviceTest {
